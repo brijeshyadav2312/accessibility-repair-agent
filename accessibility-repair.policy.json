@@ -1,0 +1,8 @@
+{
+  "failOn": {
+    "impacts": ["critical", "serious"],
+    "newOnly": false,
+    "incomplete": false,
+    "scanErrors": true
+  }
+}

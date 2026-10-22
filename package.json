@@ -1,0 +1,44 @@
+{
+  "name": "accessibility-repair-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Accessibility Repair Agent web interface and deterministic scanner core.",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "accessibility-repair": "dist/cli.js"
+  },
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "npm run build:core && next build",
+    "build:core": "tsc -p tsconfig.json",
+    "test:core": "npm run build:core && node --test --test-reporter spec test/scanner-core.test.js test/scan-jobs.test.js test/bounded-crawler.test.js test/interactive-flows.test.js",
+    "scan": "npm run build:core && node dist/cli.js",
+    "dev": "npm run build:core && next dev",
+    "start": "next start",
+    "test": "npm run build && node --test --test-reporter spec test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "axe-core": "^4.14.0",
+    "next": "15.5.28",
+    "playwright": "^1.64.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "overrides": {
+    "postcss": "8.5.31"
+  }
+}
