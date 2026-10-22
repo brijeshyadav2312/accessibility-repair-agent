@@ -1,7 +1,7 @@
 # Accessibility Repair Agent — Current Status and Next Implementation Plan
 
 **Updated:** 2026-10-22  
-**Current release state:** Milestones 1–3 complete; durable page/site/interactive-flow scan jobs are working  
+**Current release state:** Milestones 1–4 complete; durable page/site/interactive-flow/local-auth scan jobs are working  
 **Purpose:** Exact inventory of what is still missing, implementation order, dependencies, scenarios, edge cases, and acceptance criteria
 
 ---
@@ -40,6 +40,12 @@ The repository currently has a working foundation, not the full product.
 - Versioned, bounded interactive flow runner with safe action allowlist and checkpoint scans.
 - Flow execution manifests with per-step status, timing, route, error, and navigation evidence.
 - Interactive flow API and UI scope with JSON flow definitions.
+- Local authenticated scanning with Playwright storage-state files or trusted in-memory state.
+- Explicit auth-state expiry validation and non-transient auth failure classification.
+- Role-aware result metadata that keeps anonymous/user/admin jobs separate.
+- Declarative session-storage setup without scripts or arbitrary evaluation.
+- Redaction of cookies, tokens, sensitive headers/URLs, logs, and persisted job inputs.
+- Protection against silently downgrading an in-memory-auth job after worker reload.
 - Local screenshot artifacts for small scans.
 - GitHub Actions workflow that installs Chromium and runs a scan.
 - Dependency/security audit currently clean.
@@ -844,18 +850,22 @@ Deliver:
 - strict locator disambiguation;
 - preflight rejection for unsafe navigation and destructive actions.
 
-### Next milestone: authenticated and role-based scanning
+### Completed milestone: authenticated and role-based scanning
 
-Implement after the flow runner is durable and safe.
+Completed for local/CI-controlled state. Hosted credential collection and remote auth-state uploads remain intentionally unsupported.
 
 Deliver:
 
 - local CLI storage-state paths;
-- CI-created temporary auth state;
-- multiple role contexts;
+- trusted temporary CI state;
+- separate role contexts and result metadata;
 - auth-expiration classification;
-- secret references and redaction;
+- secret-free durable job records and reports;
 - MFA/CAPTCHA stop behavior without collecting credentials in chat or logs.
+
+### Next milestone: durable production infrastructure
+
+Replace the single-process/local-file job implementation before hosted multi-user use.
 
 ### Then: grounded AI explanations
 
