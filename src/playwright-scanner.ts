@@ -1,6 +1,6 @@
 import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
-import { applySessionStorageSetup, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateMetadata, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
+import { applySessionStorageSetup, applyStorageStateToPage, AuthStateError, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateMetadata, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
 import { scanFixture } from './fixture-scanner.js';
 import { validateUrlSafety, type UrlSafetyPolicy } from './url-safety.js';
 import type { FixturePageInput, FixtureRuleResult, ScanResult } from './types.js';
@@ -57,7 +57,7 @@ function authOptions(options: BrowserScanOptions): AuthStateOptions | undefined 
 }
 
 function authErrorResult(target: string, browser: BrowserName, code: string, message: string, route?: string, metadata: Record<string, string | number | boolean> = {}): ScanResult {
-  return scanFixture({ target, pages: [], status: 'failed', errors: [{ code, message, ...(route === undefined ? {} : { route }) }], metadata: { scanner: 'playwright-axe', browser, ...metadata } });
+  return scanFixture({ target: redactUrl(target), pages: [], status: 'failed', errors: [{ code, message: String(redactLogData(message)), ...(route === undefined ? {} : { route: redactUrl(route) }) }], metadata: { scanner: 'playwright-axe', browser, ...metadata } });
 }
 
 function axeRuleToFixture(rule: { id: string; impact?: string | null; tags: string[]; help: string; helpUrl: string; description: string; nodes: Array<{ target: unknown; html?: string; failureSummary?: string }> }): FixtureRuleResult {
@@ -107,7 +107,7 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
     const resolvedAuth = options.authMetadata ? undefined : await resolveAuthState(authOptions(options));
     const authMetadata = options.authMetadata ?? resolvedAuth?.metadata;
     if (resolvedAuth) {
-      await page.context().addCookies(resolvedAuth.storageState.cookies);
+      await applyStorageStateToPage(page, resolvedAuth.storageState);
       await applySessionStorageSetup(page, resolvedAuth.sessionStorage);
     }
     page.setDefaultTimeout(timeoutMs);
@@ -156,6 +156,9 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
     }
     return scan;
   } catch (error) {
+    if (error instanceof AuthStateError) {
+      return authErrorResult(options.url, options.browser ?? 'chromium', `auth-${error.code}`, error.message, options.url, authMetadataFields(options.authMetadata));
+    }
     return scanFixture({
       target: options.url,
       pages: [],

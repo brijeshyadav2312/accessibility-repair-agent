@@ -16,12 +16,12 @@
     }
   },
   "scripts": {
-    "build": "npm run build:core && next build",
-    "build:core": "tsc -p tsconfig.json",
+    "build": "npm run build:core && node node_modules/next/dist/bin/next build",
+    "build:core": "node node_modules/typescript/bin/tsc -p tsconfig.json",
     "test:core": "npm run build:core && node --test --test-reporter spec test/scanner-core.test.js test/scan-jobs.test.js test/bounded-crawler.test.js test/interactive-flows.test.js",
     "scan": "npm run build:core && node dist/cli.js",
-    "dev": "npm run build:core && next dev",
-    "start": "next start",
+    "dev": "npm run build:core && node node_modules/next/dist/bin/next dev",
+    "start": "node node_modules/next/dist/bin/next start",
     "test": "npm run build && node --test --test-reporter spec test/*.test.js"
   },
   "devDependencies": {

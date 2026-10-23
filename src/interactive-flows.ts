@@ -2,7 +2,7 @@ import { chromium, firefox, webkit, type Browser, type BrowserContext, type Loca
 import { scanPageInContext, type BrowserName } from './playwright-scanner.js';
 import { validateUrlSafety, type SafeUrl, type UrlSafetyPolicy } from './url-safety.js';
 import { sha256, stableStringify, uniqueSorted } from './stable.js';
-import { applySessionStorageSetup, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
+import { applySessionStorageSetup, applyStorageStateToPage, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
 import type { ScanError, ScanFinding, ScanPageResult, ScanResult } from './types.js';
 
 export const INTERACTIVE_FLOW_SCHEMA_VERSION = 1 as const;
@@ -484,7 +484,10 @@ export async function runInteractiveFlow(flowInput: unknown, options: Interactiv
       });
       page = await context.newPage();
     }
-    if (resolvedAuth) await applySessionStorageSetup(context ?? page, resolvedAuth.sessionStorage);
+    if (resolvedAuth) {
+      await applyStorageStateToPage(page, resolvedAuth.storageState);
+      await applySessionStorageSetup(context ?? page, resolvedAuth.sessionStorage);
+    }
     page.setDefaultTimeout(Math.min(limits.actionTimeoutMs, timeoutMs));
     page.setDefaultNavigationTimeout(Math.min(limits.actionTimeoutMs, timeoutMs));
     page.on('download', (download) => { downloads.push(download.suggestedFilename()); void download.cancel().catch(() => undefined); });

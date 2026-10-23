@@ -1,7 +1,7 @@
 import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page, type Response } from 'playwright';
 import net from 'node:net';
 import { scanFixture } from './fixture-scanner.js';
-import { applySessionStorageSetup, authMetadataFields, redactPersistedAuthInput, resolveAuthState } from './auth-state.js';
+import { applySessionStorageSetup, authMetadataFields, redactLogData, redactPersistedAuthInput, redactUrl, resolveAuthState } from './auth-state.js';
 import { scanPageInContext, type BrowserName, type BrowserScanOptions } from './playwright-scanner.js';
 import { isPrivateIp, normalizeUrl, validateRedirectChain, validateUrlSafety, type UrlSafetyPolicy } from './url-safety.js';
 import type {
@@ -153,7 +153,7 @@ export function classifyDiscoveredLink(href: string, options: { download?: boole
 }
 
 function browserType(name: BrowserName) { return name === 'firefox' ? firefox : name === 'webkit' ? webkit : chromium; }
-function error(code: string, message: string, route?: string): ScanError { return { code, message, ...(route === undefined ? {} : { route }) }; }
+function error(code: string, message: string, route?: string): ScanError { return { code, message: String(redactLogData(message)), ...(route === undefined ? {} : { route: redactUrl(route) }) }; }
 function origin(url: string): string { return new URL(url).origin; }
 function sameOrigin(url: string, origins: Set<string>): boolean { try { return origins.has(origin(url)); } catch { return false; } }
 function hasPattern(url: string, patterns: readonly string[] | undefined): boolean { return Boolean(patterns?.some((pattern) => matchesCrawlPattern(url, pattern))); }
@@ -264,7 +264,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     } : undefined);
     resolvedAuth = await resolveAuthState(authOptions);
   } catch (caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
+    const message = String(redactLogData(caught instanceof Error ? caught.message : String(caught)));
     const code = caught instanceof Error && 'code' in caught && typeof caught.code === 'string' ? String(caught.code) : 'auth-state-invalid';
     const failed = scanFixture({ target: config.startUrls[0] ?? '', pages: [], status: 'failed', errors: [{ code: `auth-${code}`, message, ...(config.startUrls[0] === undefined ? {} : { route: config.startUrls[0] }) }], metadata: { scanner: 'playwright-axe', ...authMetadataFields(undefined) } });
     const completedAt = new Date().toISOString();
@@ -450,7 +450,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   const elapsedMs = Date.now() - startTime;
   const skippedEntries = entries.filter((entry) => entry.status === 'skipped');
   const redirects = entries.flatMap((entry) => (entry.redirectChain && entry.redirectChain.length > 1) ? entry.redirectChain.slice(1).map((to, index) => ({ from: entry.redirectChain![index]!, to })) : []);
-  const aggregate = scanFixture({ target: config.startUrls[0] ?? '', pages, status, errors, metadata: { scanner: 'playwright-axe-crawler', browser: config.browser ?? 'chromium', maxPages: limits.maxPages, maxDepth: limits.maxDepth, maxDurationMs: limits.maxDurationMs, maxResponseBytes: limits.maxResponseBytes, concurrency: limits.concurrency, scannedPages: scanned, skippedPages: skippedCount, failedPages: failed } });
+  const aggregate = scanFixture({ target: config.startUrls[0] ?? '', pages, status, errors, metadata: { scanner: 'playwright-axe-crawler', browser: config.browser ?? 'chromium', ...authMetadataFields(resolvedAuth?.metadata), maxPages: limits.maxPages, maxDepth: limits.maxDepth, maxDurationMs: limits.maxDurationMs, maxResponseBytes: limits.maxResponseBytes, concurrency: limits.concurrency, scannedPages: scanned, skippedPages: skippedCount, failedPages: failed } });
   const passSummaries = new Map<string, { ruleId: string; count: number; routes: Set<string> }>();
   for (const entry of entries) {
     if (entry.status !== 'scanned' || entry.rawPageIndex === undefined) continue;

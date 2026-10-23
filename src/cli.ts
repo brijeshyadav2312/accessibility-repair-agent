@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { evaluatePolicy } from './policy.js';
 import { scanPage, type BrowserName } from './playwright-scanner.js';
 import { crawlSite } from './crawler.js';
@@ -118,7 +120,7 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   return evaluation.exitCode;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   runCli().then((code) => { process.exitCode = code; }).catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 2;

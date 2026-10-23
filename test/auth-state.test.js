@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { once } from 'node:events';
+import { chromium } from 'playwright';
 import {
   AuthStateError,
   assertAuthStateNotExpired,
@@ -17,6 +18,8 @@ import {
   resolveAuthState,
   runInteractiveFlow,
   scanPage,
+  scanPageInContext,
+  validateSessionStorageSetup,
   validateLocalAuthStatePath,
 } from '../dist/index.js';
 
@@ -33,6 +36,16 @@ async function authFixture() {
     if (request.url?.startsWith('/login')) {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end('<!doctype html><html lang="en"><head><title>Sign in</title></head><body><main><h1>Sign in</h1><p>Authentication required</p></main></body></html>');
+      return;
+    }
+    if (request.url === '/mfa' || request.url === '/captcha') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><html lang="en"><head><title>Challenge</title></head><body><main><h1>${request.url === '/mfa' ? 'Multi-factor authentication required' : 'Please complete CAPTCHA'}</h1></main></body></html>`);
+      return;
+    }
+    if (request.url === '/unauthorized') {
+      response.writeHead(401, { 'content-type': 'text/html' });
+      response.end('<!doctype html><html lang="en"><head><title>Unauthorized</title></head><body><main><h1>Unauthorized</h1></main></body></html>');
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html' });
@@ -68,6 +81,7 @@ test('local auth-state paths require an explicit in-root file and reject remote/
 
 test('expired auth state is rejected before browser use', () => {
   assert.throws(() => assertAuthStateNotExpired('2020-01-01T00:00:00.000Z', Date.parse('2021-01-01T00:00:00.000Z')), (error) => error instanceof AuthStateError && error.code === 'auth-state-expired');
+  assert.throws(() => validateSessionStorageSetup([{ origin: 'https://example.test', entries: [], script: 'alert(1)' }]), (error) => error instanceof AuthStateError && error.code === 'invalid-session-storage');
 });
 
 test('redaction removes auth material from headers, URLs, and nested log data', () => {
@@ -120,6 +134,34 @@ test('missing authentication is classified as a login redirect without retaining
   }
 });
 
+test('scanner classifies MFA, CAPTCHA, and HTTP authorization failures', async () => {
+  const fixture = await authFixture();
+  const policy = { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] };
+  try {
+    for (const [path, code] of [['/mfa', 'auth-mfa-required'], ['/captcha', 'auth-captcha-required'], ['/unauthorized', 'auth-unauthorized']]) {
+      const result = await scanPage({ url: `${fixture.origin}${path}`, role: 'user', urlPolicy: policy });
+      assert.equal(result.status, 'failed');
+      assert.equal(result.errors[0].code, code);
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('interactive flows surface classified authentication failures in the manifest', async () => {
+  const fixture = await authFixture();
+  try {
+    const result = await runInteractiveFlow({ id: 'mfa-flow', version: 1, startUrl: `${fixture.origin}/mfa`, steps: [] }, {
+      role: 'user',
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.manifest.errors[0].code, 'flow-auth-mfa-required');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('expired state fails before navigation and declarative session storage is accepted', async () => {
   const fixture = await authFixture();
   try {
@@ -143,6 +185,25 @@ test('expired state fails before navigation and declarative session storage is a
   }
 });
 
+test('caller-owned scan rejects malformed auth state with a classified auth error', async () => {
+  const fixture = await authFixture();
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  try {
+    const result = await scanPageInContext(page, {
+      url: `${fixture.origin}/`,
+      storageState: { cookies: [{}], origins: [] },
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.errors[0].code, 'auth-invalid-storage-state');
+  } finally {
+    await page.close();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
 test('bounded crawl keeps authentication values out of its manifest configuration', async () => {
   const fixture = await authFixture();
   try {
@@ -158,6 +219,7 @@ test('bounded crawl keeps authentication values out of its manifest configuratio
     assert.equal(result.status, 'completed');
     assert.doesNotMatch(JSON.stringify(result.manifest), /valid/);
     assert.equal(result.manifest.config.role, 'admin');
+    assert.equal(result.metadata.authRoleId, 'admin');
   } finally {
     await fixture.close();
   }
@@ -179,6 +241,44 @@ test('authenticated interactive flow retains role metadata and checkpoint state 
     assert.equal(result.metadata.authRoleName, 'Administrator');
     assert.doesNotMatch(JSON.stringify(result), /opaque-secret/);
   } finally {
+    await fixture.close();
+  }
+});
+
+test('caller-owned pages receive cookies, localStorage, and sessionStorage declarations', async () => {
+  const fixture = await authFixture();
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.goto(`${fixture.origin}/`);
+    const result = await scanPageInContext(page, {
+      url: `${fixture.origin}/`,
+      alreadyNavigated: true,
+      storageState: { cookies: [{ name: 'session', value: 'valid', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [{ origin: fixture.origin, localStorage: [{ name: 'auth', value: 'valid' }] }] },
+      sessionStorage: [{ origin: fixture.origin, entries: [{ name: 'mode', value: 'user' }] }],
+      role: 'caller-owned',
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.metadata.authRoleId, 'caller-owned');
+    assert.deepEqual(await page.evaluate(() => ({ local: localStorage.getItem('auth'), session: sessionStorage.getItem('mode') })), { local: 'valid', session: 'user' });
+    const flow = await runInteractiveFlow({
+      id: 'caller-owned-auth',
+      version: 1,
+      startUrl: `${fixture.origin}/private`,
+      steps: [{ type: 'scan', stateId: 'private' }],
+    }, {
+      page,
+      authState: { storageState: localAuthState(), role: 'caller-flow' },
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(flow.status, 'completed');
+    assert.equal(flow.metadata.authRoleId, 'caller-flow');
+  } finally {
+    await page.close();
+    await context.close();
+    await browser.close();
     await fixture.close();
   }
 });

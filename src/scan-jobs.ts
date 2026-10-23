@@ -5,7 +5,7 @@ import { scanPage, type BrowserScanOptions } from './playwright-scanner.js';
 import { crawlSite } from './crawler.js';
 import { runInteractiveFlow, type FlowDefinition, type InteractiveFlowRunOptions } from './interactive-flows.js';
 import { LocalFileStore } from './local-file-store.js';
-import { redactPersistedAuthInput } from './auth-state.js';
+import { redactLogData, redactPersistedAuthInput } from './auth-state.js';
 import { scanFixture } from './fixture-scanner.js';
 import { assertScanJobTransition, isTerminalScanJobStatus, type ScanJobStatus } from './scan-job-state.js';
 import type { CrawlConfig, ScanResult } from './types.js';
@@ -87,7 +87,8 @@ function isTransientError(error: unknown): boolean {
 function resultError(result: ScanResult, attempt: number): ScanJobError {
   const first = result.errors[0];
   const code = first?.code ?? 'scan-failed';
-  return { code, message: first?.message ?? 'The scan failed.', transient: transientCode(code) || isTransientError(first?.message ?? ''), attempt };
+  const message = String(redactLogData(first?.message ?? 'The scan failed'));
+  return { code, message, transient: transientCode(code) || isTransientError(message), attempt };
 }
 function validateAttempts(value: number | undefined, fallback: number): number {
   const attempts = value ?? fallback;
@@ -336,7 +337,8 @@ export class ScanJobOrchestrator {
       const latest = await this.get(id);
       if (!latest || latest.status !== 'running') return;
        const caughtCode = caught instanceof Error && 'code' in caught && typeof caught.code === 'string' ? String(caught.code) : 'worker-error';
-       const error: ScanJobError = { code: caughtCode, message: caught instanceof Error ? caught.message : String(caught), transient: isTransientError(caught), attempt: latest.attempt };
+        const message = String(redactLogData(caught instanceof Error ? caught.message : String(caught)));
+        const error: ScanJobError = { code: caughtCode, message, transient: isTransientError(message), attempt: latest.attempt };
       if (error.transient && latest.attempt < latest.maxAttempts) {
         await this.mutate(id, (current) => ({ job: { ...current, status: 'queued' as const, progress: { phase: 'retrying', percent: 0 }, error }, event: { type: 'retrying' as const, error, message: `Transient failure; retry ${latest.attempt + 1} of ${latest.maxAttempts}.` } }));
         await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));

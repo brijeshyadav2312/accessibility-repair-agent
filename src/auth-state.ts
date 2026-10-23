@@ -85,7 +85,7 @@ const SECRET_KEY = /(?:authorization|cookie|set-cookie|token|secret|password|pas
 const SENSITIVE_QUERY = /(?:token|key|secret|password|passwd|auth|code|state|nonce|session|sid|csrf|xsrf|assertion|credential)/i;
 const LOGIN_TEXT = /(?:log\s*in|sign\s*in|sign-in|authenticate|authentication required|session expired|unauthorized|access denied)/i;
 const MFA_TEXT = /(?:multi[- ]?factor|two[- ]factor|2fa|mfa|one[- ]time password|verification code|security code|authenticator app)/i;
-const CAPTCHA_TEXT = /(?:captcha|recaptcha|hcaptcha|human verification|verify you are human|challenge)/i;
+const CAPTCHA_TEXT = /(?:captcha|recaptcha|hcaptcha|human verification|verify you are human)/i;
 const LOGIN_PATH = /(?:\/login(?:\b|\/)|\/signin(?:\b|\/)|\/sign-in(?:\b|\/)|\/authenticate(?:\b|\/)|\/auth\/(?:login|signin))/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -294,4 +294,33 @@ export async function applySessionStorageSetup(target: BrowserContext | Page, de
     if (!declaration) return;
     for (const entry of declaration.entries) window.sessionStorage.setItem(entry.name, entry.value);
   }, { declarations: declarations as SessionStorageSetup[] });
+  if ('url' in target) {
+    const page = target as Page;
+    const currentUrl = page.url();
+    let currentOrigin = '';
+    try { currentOrigin = currentUrl ? new URL(currentUrl).origin : ''; } catch { /* about:blank and non-network pages have no matching declaration */ }
+    const declaration = declarations.find((entry) => entry.origin === currentOrigin);
+    if (declaration) await page.evaluate((entries: SessionStorageEntry[]) => {
+      for (const entry of entries) window.sessionStorage.setItem(entry.name, entry.value);
+    }, declaration.entries);
+  }
+}
+
+/** Applies the localStorage portion of storageState to a caller-owned page without running caller code. */
+export async function applyStorageStateToPage(page: Page, storageState: StorageState): Promise<void> {
+  await page.context().addCookies(storageState.cookies);
+  await page.addInitScript(({ origins }: { origins: StorageStateOrigin[] }) => {
+    const entry = origins.find((candidate) => candidate.origin === window.location.origin);
+    if (!entry) return;
+    for (const item of entry.localStorage) window.localStorage.setItem(item.name, item.value);
+  }, { origins: storageState.origins });
+  const currentUrl = page.url();
+  if (!currentUrl || currentUrl === 'about:blank') return;
+  let currentOrigin: string;
+  try { currentOrigin = new URL(currentUrl).origin; } catch { return; }
+  const origin = storageState.origins.find((entry) => entry.origin === currentOrigin);
+  if (!origin || origin.localStorage.length === 0) return;
+  await page.evaluate((entries: Array<{ name: string; value: string }>) => {
+    for (const entry of entries) window.localStorage.setItem(entry.name, entry.value);
+  }, origin.localStorage);
 }
