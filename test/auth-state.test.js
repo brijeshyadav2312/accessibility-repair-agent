@@ -9,11 +9,13 @@ import {
   AuthStateError,
   assertAuthStateNotExpired,
   classifyAuthFailure,
+  crawlSite,
   redactHeaders,
   redactLogData,
   redactPersistedAuthInput,
   redactUrl,
   resolveAuthState,
+  runInteractiveFlow,
   scanPage,
   validateLocalAuthStatePath,
 } from '../dist/index.js';
@@ -96,7 +98,7 @@ test('authenticated scans apply local state, preserve role identity, and keep ra
     assert.equal(result.status, 'completed');
     assert.equal(result.metadata.authRoleId, 'user');
     assert.equal(result.metadata.authStateSource, 'memory');
-    assert.doesNotMatch(JSON.stringify(result.metadata), /session|cookie|valid/i);
+    assert.doesNotMatch(JSON.stringify(result.metadata), /opaque-secret|valid/);
   } finally {
     await fixture.close();
   }
@@ -136,6 +138,46 @@ test('expired state fails before navigation and declarative session storage is a
       urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
     });
     assert.equal(session.metadata.authStateSessionStorageOrigins, 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('bounded crawl keeps authentication values out of its manifest configuration', async () => {
+  const fixture = await authFixture();
+  try {
+    const result = await crawlSite({
+      startUrls: [`${fixture.origin}/private`],
+      linkDiscovery: 'explicit',
+      maxPages: 1,
+      maxDepth: 0,
+      storageState: localAuthState(),
+      role: 'admin',
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(result.status, 'completed');
+    assert.doesNotMatch(JSON.stringify(result.manifest), /valid/);
+    assert.equal(result.manifest.config.role, 'admin');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('authenticated interactive flow retains role metadata and checkpoint state without exposing storage values', async () => {
+  const fixture = await authFixture();
+  try {
+    const result = await runInteractiveFlow({
+      id: 'private-check',
+      version: 1,
+      startUrl: `${fixture.origin}/private`,
+      authState: { storageState: localAuthState(), role: { id: 'admin', name: 'Administrator' } },
+      steps: [{ type: 'scan', stateId: 'private-home' }],
+    }, { urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] } });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.pages[0].stateId, 'private-home');
+    assert.equal(result.metadata.authRoleId, 'admin');
+    assert.equal(result.metadata.authRoleName, 'Administrator');
+    assert.doesNotMatch(JSON.stringify(result), /opaque-secret/);
   } finally {
     await fixture.close();
   }

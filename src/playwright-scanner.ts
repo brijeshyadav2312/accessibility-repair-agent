@@ -160,7 +160,7 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
       target: options.url,
       pages: [],
       status: 'failed',
-      errors: [{ code: 'browser-scan-failed', message: error instanceof Error ? error.message : String(error), route: options.url }],
+       errors: [{ code: 'browser-scan-failed', message: String(redactLogData(error instanceof Error ? error.message : String(error))), route: redactUrl(options.url) }],
       metadata: { scanner: 'playwright-axe', browser: options.browser ?? 'chromium', ...authMetadataFields(options.authMetadata) },
     });
   }
@@ -198,7 +198,7 @@ export async function scanPage(options: BrowserScanOptions): Promise<ScanResult>
       target: options.url,
       pages: [],
       status: 'failed',
-      errors: [{ code: 'browser-scan-failed', message: error instanceof Error ? error.message : String(error), route: options.url }],
+       errors: [{ code: 'browser-scan-failed', message: String(redactLogData(error instanceof Error ? error.message : String(error))), route: redactUrl(options.url) }],
       metadata: { scanner: 'playwright-axe', browser: options.browser ?? 'chromium', ...authMetadataFields(resolvedAuth?.metadata) },
     });
   } finally {

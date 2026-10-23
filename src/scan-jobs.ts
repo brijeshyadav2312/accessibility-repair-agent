@@ -335,7 +335,8 @@ export class ScanJobOrchestrator {
     } catch (caught) {
       const latest = await this.get(id);
       if (!latest || latest.status !== 'running') return;
-      const error: ScanJobError = { code: 'worker-error', message: caught instanceof Error ? caught.message : String(caught), transient: isTransientError(caught), attempt: latest.attempt };
+       const caughtCode = caught instanceof Error && 'code' in caught && typeof caught.code === 'string' ? String(caught.code) : 'worker-error';
+       const error: ScanJobError = { code: caughtCode, message: caught instanceof Error ? caught.message : String(caught), transient: isTransientError(caught), attempt: latest.attempt };
       if (error.transient && latest.attempt < latest.maxAttempts) {
         await this.mutate(id, (current) => ({ job: { ...current, status: 'queued' as const, progress: { phase: 'retrying', percent: 0 }, error }, event: { type: 'retrying' as const, error, message: `Transient failure; retry ${latest.attempt + 1} of ${latest.maxAttempts}.` } }));
         await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
@@ -343,7 +344,11 @@ export class ScanJobOrchestrator {
         if (current.status !== 'running') return { job: current };
         return { job: { ...current, status: 'failed' as const, progress: { phase: 'failed', percent: 100 }, error }, event: { type: 'failed' as const, error, message: error.message } };
       });
-    } finally { this.controllers.delete(id); }
+    } finally {
+      this.controllers.delete(id);
+      const latest = await this.get(id);
+      if (latest && isTerminalScanJobStatus(latest.status)) this.volatileInputs.delete(id);
+    }
   }
 }
 

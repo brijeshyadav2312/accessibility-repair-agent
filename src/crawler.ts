@@ -1,7 +1,7 @@
 import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page, type Response } from 'playwright';
 import net from 'node:net';
 import { scanFixture } from './fixture-scanner.js';
-import { applySessionStorageSetup, authMetadataFields, resolveAuthState } from './auth-state.js';
+import { applySessionStorageSetup, authMetadataFields, redactPersistedAuthInput, resolveAuthState } from './auth-state.js';
 import { scanPageInContext, type BrowserName, type BrowserScanOptions } from './playwright-scanner.js';
 import { isPrivateIp, normalizeUrl, validateRedirectChain, validateUrlSafety, type UrlSafetyPolicy } from './url-safety.js';
 import type {
@@ -268,7 +268,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     const code = caught instanceof Error && 'code' in caught && typeof caught.code === 'string' ? String(caught.code) : 'auth-state-invalid';
     const failed = scanFixture({ target: config.startUrls[0] ?? '', pages: [], status: 'failed', errors: [{ code: `auth-${code}`, message, ...(config.startUrls[0] === undefined ? {} : { route: config.startUrls[0] }) }], metadata: { scanner: 'playwright-axe', ...authMetadataFields(undefined) } });
     const completedAt = new Date().toISOString();
-    const manifest: CrawlManifest = { config, startedAt, completedAt, entries: [], scanned: 0, skipped: 0, failed: 1, partial: false, stopReasons: ['auth-state-invalid'] };
+    const manifest: CrawlManifest = { config: redactPersistedAuthInput(config), startedAt, completedAt, entries: [], scanned: 0, skipped: 0, failed: 1, partial: false, stopReasons: ['auth-state-invalid'] };
     return { ...failed, manifest, rawPageResults: [], skipped: [], limits: { pages: { limit: limits.maxPages, used: 0, exceeded: false }, depth: { limit: limits.maxDepth, exceeded: false }, duration: { limit: limits.maxDurationMs, elapsedMs: Date.now() - startTime, exceeded: false }, responseBytes: { limit: limits.maxResponseBytes, exceeded: false }, concurrency: limits.concurrency }, redirects: [] };
   }
 
@@ -460,7 +460,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     }
   }
   aggregate.passes = [...passSummaries.values()].map((pass) => ({ ruleId: pass.ruleId, count: pass.count, routes: [...pass.routes].sort() })).sort((a, b) => a.ruleId.localeCompare(b.ruleId));
-  const manifest: CrawlManifest = { config, startedAt, completedAt: new Date().toISOString(), entries, scanned, skipped: skippedCount, failed, partial, stopReasons: [...stopReasons].sort() };
+  const manifest: CrawlManifest = { config: redactPersistedAuthInput(config), startedAt, completedAt: new Date().toISOString(), entries, scanned, skipped: skippedCount, failed, partial, stopReasons: [...stopReasons].sort() };
   return {
     ...aggregate, manifest, rawPageResults, skipped: skippedEntries, redirects,
     limits: {

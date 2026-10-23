@@ -85,8 +85,8 @@ That missing closed loop is the remaining product work.
 | P0 | Bounded same-origin crawler | Completed in Milestone 2 | Job system |
 | P0 | Route and state scan model | Findings need route/state identity | Crawler |
 | P0 | Fixture-site test suite | New behavior needs deterministic regression evidence | Crawler/flows |
-| P1 | Interactive flow DSL | Menus, dialogs, tabs, errors, and dynamic states are currently unscanned | Job system |
-| P1 | Authenticated scanning | Real applications often require login | Flow DSL + secret handling |
+| P1 | Interactive flow DSL | Completed for bounded read-only flows; visual authoring remains future work | Job system |
+| P1 | Authenticated scanning | Completed for local/CI-controlled state; hosted credential collection remains unsupported | Flow DSL + secret handling |
 | P1 | Grounded AI explanations | Plain-language guidance is a core differentiator | Durable findings |
 | P1 | Finding inbox/detail experience | Current UI is a simple single result page | Persisted scans/findings |
 | P2 | Repository snapshots and source mapping | A URL alone cannot produce a trustworthy code diff | Durable findings + repository access |
@@ -838,7 +838,7 @@ Deliver:
 
 ### Completed milestone: interactive flows
 
-Completed for anonymous, read-only flows. Authenticated scanning remains the next milestone.
+Completed for anonymous and local-authenticated, read-only flows. Hosted credential collection remains unsupported.
 
 Deliver:
 

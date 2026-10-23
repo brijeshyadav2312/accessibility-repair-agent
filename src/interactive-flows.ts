@@ -2,7 +2,7 @@ import { chromium, firefox, webkit, type Browser, type BrowserContext, type Loca
 import { scanPageInContext, type BrowserName } from './playwright-scanner.js';
 import { validateUrlSafety, type SafeUrl, type UrlSafetyPolicy } from './url-safety.js';
 import { sha256, stableStringify, uniqueSorted } from './stable.js';
-import { applySessionStorageSetup, authMetadataFields, classifyPageAuthFailure, resolveAuthState, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
+import { applySessionStorageSetup, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
 import type { ScanError, ScanFinding, ScanPageResult, ScanResult } from './types.js';
 
 export const INTERACTIVE_FLOW_SCHEMA_VERSION = 1 as const;
@@ -109,8 +109,7 @@ export type FlowManifest = FlowExecutionManifest;
 export type FlowRunResult = InteractiveFlowResult;
 
 export class FlowValidationError extends Error {
-  readonly code = 'invalid-flow';
-  constructor(public readonly issues: string[]) {
+  constructor(public readonly issues: string[], public readonly code = 'invalid-flow') {
     super(`Invalid interactive flow: ${issues.join(' ')}`);
     this.name = 'FlowValidationError';
   }
@@ -270,9 +269,9 @@ function mergedPolicy(flow: FlowDefinition, options: InteractiveFlowRunOptions):
 function flowAuthOptions(flow: FlowDefinition, options: InteractiveFlowRunOptions): AuthStateOptions | undefined {
   if (options.authState) return options.authState;
   if (flow.authState) return flow.authState;
-  if (options.storageState === undefined) return undefined;
+  if (options.storageState === undefined && options.role === undefined && options.expiresAt === undefined && options.sessionStorage === undefined) return undefined;
   return {
-    storageState: options.storageState,
+    ...(options.storageState === undefined ? {} : { storageState: options.storageState }),
     ...(options.allowedLocalRoot === undefined ? {} : { allowedLocalRoot: options.allowedLocalRoot }),
     ...(options.role === undefined ? {} : { role: options.role }),
     ...(options.expiresAt === undefined ? {} : { expiresAt: options.expiresAt }),
@@ -424,8 +423,8 @@ async function preflightActionUrls(flow: FlowDefinition, start: SafeUrl, policy:
 }
 
 function errorFor(error: unknown, route: string): ScanError {
-  if (error instanceof FlowExecutionError) return { code: `flow-${error.code}`, message: error.message, route };
-  return { code: 'flow-action-failed', message: error instanceof Error ? error.message : String(error), route };
+  if (error instanceof FlowExecutionError) return { code: `flow-${error.code}`, message: String(redactLogData(error.message)), route: redactUrl(route) };
+  return { code: 'flow-action-failed', message: String(redactLogData(error instanceof Error ? error.message : String(error))), route: redactUrl(route) };
 }
 
 /** Executes a declarative, bounded, read-only flow against a caller-owned or new Playwright page. */
@@ -440,7 +439,7 @@ export async function runInteractiveFlow(flowInput: unknown, options: Interactiv
   catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? String(error.code) : 'auth-state-invalid';
-    throw new FlowValidationError([`auth state (${code}): ${message}`]);
+    throw new FlowValidationError([`auth state (${code}): ${message}`], `auth-${code}`);
   }
   const start = await validateUrlSafety(flow.startUrl, policy);
   if (!start.ok) throw new FlowValidationError([`startUrl is unsafe: ${start.message}`]);
