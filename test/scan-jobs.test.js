@@ -142,3 +142,22 @@ test('a worker reload cannot silently downgrade an in-memory authenticated job t
   assert.equal(final?.result?.errors[0]?.code, 'auth-state-unavailable');
   await cleanup(directory, first, reloaded);
 });
+
+test('sessionStorage values are volatile and never persisted in job records', async () => {
+  const directory = await tempStore();
+  const authInput = {
+    url: 'https://example.com',
+    sessionStorage: [{ origin: 'https://example.com', entries: [{ name: 'session-token', value: 'secret-session-value' }] }],
+    role: 'user',
+  };
+  let sawSecret = false;
+  const worker = new ScanJobOrchestrator({ directory, runner: async (received) => {
+    sawSecret = received.sessionStorage?.[0]?.entries?.[0]?.value === 'secret-session-value';
+    return result();
+  } });
+  const created = await worker.create(authInput);
+  assert.doesNotMatch(JSON.stringify(created), /secret-session-value/);
+  await worker.waitForIdle();
+  assert.equal(sawSecret, true);
+  await cleanup(directory, worker);
+});

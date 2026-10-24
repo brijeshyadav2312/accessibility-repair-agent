@@ -24,6 +24,9 @@
     "start": "node node_modules/next/dist/bin/next start",
     "test": "npm run build && node --test --test-reporter spec test/*.test.js"
   },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^18.3.12",

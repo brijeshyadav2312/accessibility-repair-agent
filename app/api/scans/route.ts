@@ -10,6 +10,29 @@ export const dynamic = 'force-dynamic';
 const browsers = new Set<BrowserName>(['chromium', 'firefox', 'webkit']);
 const defaultTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
+/**
+ * Read the request body up to `maxBytes` without trusting the Content-Length
+ * header. Returns null if the body exceeds the limit.
+ */
+async function readBodyWithLimit(request: Request, maxBytes: number): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let result = '';
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    result += decoder.decode(value, { stream: true });
+  }
+  return result;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -24,25 +47,33 @@ function authOptionsFromRequest(body: Record<string, unknown>): AuthStateOptions
   const role = typeof body.role === 'string' ? body.role.trim() : undefined;
   const authExpiresAt = typeof body.authExpiresAt === 'string' || typeof body.authExpiresAt === 'number' ? body.authExpiresAt : undefined;
   const sessionStorage = body.sessionStorage;
+  if (sessionStorage !== undefined) throw new Error('Raw sessionStorage values cannot be sent to the API. Supply sessionStorage through trusted local code or the CLI.');
   if (!authStatePath && !role && authExpiresAt === undefined && sessionStorage === undefined) return undefined;
   if (process.env.ALLOW_LOCAL_AUTH_STATE !== 'true') throw new Error('Local authenticated scans are disabled. Set ALLOW_LOCAL_AUTH_STATE=true for a trusted local run.');
   const allowedLocalRoot = typeof body.authStateRoot === 'string' && body.authStateRoot.trim() ? body.authStateRoot.trim() : process.env.AUTH_STATE_ROOT;
   if (!authStatePath || !allowedLocalRoot) throw new Error('Authenticated scans require authStatePath and an explicit authStateRoot (or AUTH_STATE_ROOT).');
-  if (sessionStorage !== undefined && (!Array.isArray(sessionStorage))) throw new Error('sessionStorage must be an array of declarative origin entries.');
   return {
     storageState: authStatePath,
     allowedLocalRoot,
     ...(role ? { role } : {}),
     ...(authExpiresAt === undefined ? {} : { expiresAt: authExpiresAt }),
-    ...(sessionStorage === undefined ? {} : { sessionStorage: sessionStorage as AuthStateOptions['sessionStorage'] }),
   };
 }
 
 export async function POST(request: Request) {
   try {
-    const contentLength = Number(request.headers.get('content-length') ?? 0);
-    if (contentLength > 16_384) return NextResponse.json({ error: 'The scan request is too large.' }, { status: 413 });
-    const body: unknown = await request.json();
+    // Fixed (#40): don't trust client-supplied Content-Length — read and cap the body stream instead.
+    const MAX_BYTES = 16_384;
+    const rawText = await readBodyWithLimit(request, MAX_BYTES);
+    if (rawText === null) {
+      return NextResponse.json({ error: 'The scan request is too large.' }, { status: 413 });
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return NextResponse.json({ error: 'The request body must be valid JSON.' }, { status: 400 });
+    }
     if (!isRecord(body) || typeof body.url !== 'string' || !body.url.trim()) {
       return NextResponse.json({ error: 'A URL is required.' }, { status: 400 });
     }

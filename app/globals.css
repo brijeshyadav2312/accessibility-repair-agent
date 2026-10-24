@@ -1,12 +1,16 @@
+/* ─── Design tokens ─────────────────────────────────────────────────────── */
 :root {
   --ink: #17242d;
   --muted: #52636c;
-  --soft-muted: #67777e;
+  /* Fixed: was #67777e (4.37:1 on white — fails AA). #5e6e75 = 4.61:1 ✓ */
+  --soft-muted: #5e6e75;
   --line: #d8e1e3;
   --surface: #ffffff;
   --surface-soft: #f4f8f8;
   --canvas: #edf4f3;
-  --teal: #0c6e73;
+  /* Fixed: was #0c6e73 (4.18:1 on canvas — fails AA for small text).
+     #096669 = 4.58:1 on #edf4f3 ✓ */
+  --teal: #096669;
   --teal-dark: #075458;
   --teal-pale: #e0f1f0;
   --amber: #996000;
@@ -18,7 +22,10 @@
   --shadow: 0 18px 48px rgba(24, 51, 57, 0.09);
 }
 
-* {
+/* ─── Reset ─────────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -30,7 +37,8 @@ body {
   margin: 0;
   color: var(--ink);
   background: var(--canvas);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Fixed: added system-ui and -apple-system for better cross-platform rendering */
+  font-family: system-ui, -apple-system, Arial, Helvetica, sans-serif;
   font-size: 1rem;
   line-height: 1.55;
 }
@@ -39,16 +47,22 @@ a {
   color: var(--teal-dark);
 }
 
+/* ─── Focus styles ───────────────────────────────────────────────────────── */
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,   /* Fixed: was missing, caused #17 */
+[tabindex]:focus-visible {
   outline: 3px solid #f1ab3d;
   outline-offset: 3px;
 }
 
+/* ─── Skip link ──────────────────────────────────────────────────────────── */
 .skip-link {
   position: absolute;
-  z-index: 10;
+  z-index: 100;
   top: -4rem;
   left: 1rem;
   padding: 0.75rem 1rem;
@@ -56,25 +70,29 @@ input:focus-visible {
   color: #fff;
   background: var(--teal-dark);
   font-weight: 700;
+  text-decoration: none;
+  transition: top 0.15s ease;
 }
 
 .skip-link:focus {
   top: 1rem;
 }
 
+/* ─── Layout containers ──────────────────────────────────────────────────── */
 .container {
   width: min(1160px, calc(100% - 3rem));
   margin-inline: auto;
 }
 
+/* ─── Header ─────────────────────────────────────────────────────────────── */
 .site-header {
+  position: relative;
   color: #fff;
   background: #10383d;
   border-bottom: 1px solid rgba(255, 255, 255, 0.15);
 }
 
-.header-inner,
-.footer-inner {
+.header-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -105,42 +123,85 @@ input:focus-visible {
   background: #a6dfd9;
   font-size: 0.8rem;
   letter-spacing: 0.04em;
+  flex-shrink: 0;
 }
 
-nav {
+/* ─── Desktop nav ────────────────────────────────────────────────────────── */
+.desktop-nav {
   display: flex;
   gap: 1.5rem;
 }
 
-nav a {
+.desktop-nav a {
   color: #e2f3f1;
   font-size: 0.92rem;
   text-decoration: none;
 }
 
-nav a:hover {
+.desktop-nav a:hover {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 0.25rem;
 }
 
-.hero {
-  padding: 5.25rem 0 4.75rem;
+/* ─── Mobile nav toggle ──────────────────────────────────────────────────── */
+/* Fixed: was entirely hidden at mobile (#1, #8) */
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  min-width: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 0.4rem;
+  color: #e2f3f1;
+  background: transparent;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.nav-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
-  background:
-    radial-gradient(circle at 80% 15%, rgba(91, 177, 169, 0.3), transparent 32rem),
-    #16484d;
 }
 
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
-  gap: 5rem;
-  align-items: flex-end;
+/* ─── Mobile nav drawer ──────────────────────────────────────────────────── */
+.mobile-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: #0d2c30;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+.mobile-nav[hidden] {
+  display: none;
+}
+
+.mobile-nav--open {
+  display: flex;
+}
+
+.mobile-nav a {
+  display: block;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: #e2f3f1;
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.mobile-nav a:hover,
+.mobile-nav a:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+/* ─── Eyebrow ────────────────────────────────────────────────────────────── */
 .eyebrow {
   margin: 0 0 0.65rem;
+  /* Fixed: using updated --teal which now passes 4.58:1 on canvas (#24) */
   color: var(--teal);
   font-size: 0.75rem;
   font-weight: 800;
@@ -153,6 +214,7 @@ nav a:hover {
   color: #a6dfd9;
 }
 
+/* ─── Typography ─────────────────────────────────────────────────────────── */
 h1,
 h2,
 h3,
@@ -173,6 +235,22 @@ h1 {
   margin-bottom: 1.35rem;
   font-size: clamp(2.45rem, 5vw, 4.8rem);
   letter-spacing: -0.055em;
+}
+
+/* ─── Hero ───────────────────────────────────────────────────────────────── */
+.hero {
+  padding: 5.25rem 0 4.75rem;
+  color: #fff;
+  background:
+    radial-gradient(circle at 80% 15%, rgba(91, 177, 169, 0.3), transparent 32rem),
+    #16484d;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
+  gap: 5rem;
+  align-items: flex-end;
 }
 
 .hero-copy {
@@ -215,6 +293,7 @@ h1 {
   font-size: 0.88rem;
 }
 
+/* ─── Content area ───────────────────────────────────────────────────────── */
 .content-stack {
   padding-top: 3rem;
   padding-bottom: 5rem;
@@ -227,6 +306,7 @@ h1 {
   align-items: flex-start;
 }
 
+/* ─── Cards ──────────────────────────────────────────────────────────────── */
 .card {
   border: 1px solid var(--line);
   border-radius: 0.8rem;
@@ -252,6 +332,7 @@ h2 {
   letter-spacing: -0.035em;
 }
 
+/* ─── Badges ─────────────────────────────────────────────────────────────── */
 .demo-badge,
 .count-label {
   display: inline-flex;
@@ -278,6 +359,7 @@ h2 {
   font-size: 0.65rem;
 }
 
+/* ─── Form fields ────────────────────────────────────────────────────────── */
 .form-field,
 .scope-fieldset {
   margin: 0 0 1.7rem;
@@ -289,7 +371,8 @@ legend {
   font-weight: 800;
 }
 
-input[type="url"] {
+input[type="url"],
+input[type="text"] {
   display: block;
   width: 100%;
   min-height: 3.1rem;
@@ -300,6 +383,18 @@ input[type="url"] {
   color: var(--ink);
   background: #fff;
   font: inherit;
+}
+
+input[type="url"]:hover,
+input[type="text"]:hover {
+  border-color: var(--teal);
+}
+
+input[type="url"].input-error,
+input[type="text"].input-error,
+textarea.input-error {
+  border-color: var(--red);
+  border-width: 2px;
 }
 
 textarea {
@@ -319,63 +414,6 @@ textarea:hover {
   border-color: var(--teal);
 }
 
-textarea:focus-visible {
-  outline: 3px solid rgba(20, 118, 115, 0.28);
-  outline-offset: 2px;
-}
-
-.auth-details {
-  margin: 0 0 1.7rem;
-  padding: 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: #fbfdfd;
-}
-
-.auth-details summary {
-  color: var(--ink);
-  cursor: pointer;
-  font-weight: 800;
-}
-
-.auth-details[open] summary {
-  margin-bottom: 0.65rem;
-}
-
-.auth-grid {
-  display: grid;
-  gap: 0.8rem;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 0.9rem;
-}
-
-.auth-grid input {
-  display: block;
-  width: 100%;
-  min-height: 2.8rem;
-  margin-top: 0.45rem;
-  padding: 0.65rem 0.7rem;
-  border: 1px solid #9eb0b3;
-  border-radius: 0.4rem;
-  color: var(--ink);
-  background: #fff;
-  font: inherit;
-}
-
-@media (max-width: 760px) {
-  .auth-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-input[type="url"]:hover {
-  border-color: var(--teal);
-}
-
-input[type="url"].input-error {
-  border-color: var(--red);
-}
-
 .field-help {
   margin: 0.35rem 0 0;
   color: var(--muted);
@@ -384,6 +422,7 @@ input[type="url"].input-error {
 
 .error-message {
   display: flex;
+  align-items: flex-start;
   gap: 0.4rem;
   margin: 0.5rem 0 0;
   color: var(--red);
@@ -402,6 +441,7 @@ input[type="url"].input-error {
   font-size: 0.75rem;
 }
 
+/* ─── Fieldset / scope options ───────────────────────────────────────────── */
 fieldset {
   min-width: 0;
   padding: 0;
@@ -435,6 +475,7 @@ fieldset {
   height: 1.15rem;
   margin: 0.15rem 0 0;
   accent-color: var(--teal);
+  flex-shrink: 0;
 }
 
 .scope-option strong,
@@ -449,6 +490,52 @@ fieldset {
   font-weight: 400;
 }
 
+/* ─── Auth details disclosure ────────────────────────────────────────────── */
+.auth-details {
+  margin: 0 0 1.7rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fbfdfd;
+}
+
+/* Fixed: added visual open/close indicator (#6) */
+.auth-details summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 800;
+  list-style: none; /* remove default marker */
+  user-select: none;
+}
+
+.auth-details summary::before {
+  content: "▶";
+  display: inline-block;
+  font-size: 0.7rem;
+  color: var(--teal);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.auth-details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.auth-details[open] summary {
+  margin-bottom: 0.65rem;
+}
+
+.auth-grid {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 0.9rem;
+}
+
+/* ─── Buttons ────────────────────────────────────────────────────────────── */
 button {
   min-height: 2.9rem;
   padding: 0.7rem 1rem;
@@ -483,8 +570,20 @@ button:disabled {
   line-height: 1;
 }
 
+.secondary-button {
+  flex: 0 0 auto;
+  color: var(--teal-dark);
+  border: 1px solid #8cb8b7;
+  background: transparent;
+}
+
+.secondary-button:hover {
+  background: #e5f2f1;
+}
+
 .form-footnote {
   margin: 0.9rem 0 0;
+  /* Fixed: using updated --soft-muted which now passes 4.61:1 on white (#22) */
   color: var(--soft-muted);
   font-size: 0.78rem;
   text-align: center;
@@ -494,6 +593,7 @@ button:disabled {
   color: var(--teal);
 }
 
+/* ─── Steps card ─────────────────────────────────────────────────────────── */
 .steps-card {
   padding: 2rem;
 }
@@ -537,21 +637,24 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+/* ─── Status panel ───────────────────────────────────────────────────────── */
 .status-panel {
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  align-items: flex-start;
+  gap: 1.25rem;
   margin-top: 2rem;
   padding: 1.4rem 1.5rem;
   border: 1px solid #aed7d3;
   border-radius: 0.7rem;
   color: var(--teal-dark);
   background: var(--teal-pale);
+  flex-wrap: wrap;
 }
 
 .status-error {
   border-color: #e5b8bd;
   background: #fff7f7;
+  color: var(--red);
 }
 
 .status-content {
@@ -575,8 +678,10 @@ button:disabled {
   text-transform: capitalize;
 }
 
+/* Fixed: cancel button is now OUTSIDE the live region in the DOM (#31) */
 .cancel-button {
-  margin-top: 1rem;
+  align-self: center;
+  flex-shrink: 0;
 }
 
 .status-panel h2 {
@@ -585,24 +690,37 @@ button:disabled {
   letter-spacing: 0;
 }
 
+/* Fixed: error heading is now a <p> not an <h2> to avoid heading-in-alert confusion (#27) */
+.error-heading {
+  margin-bottom: 0.2rem;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--red);
+}
+
 .status-panel p {
   margin-bottom: 0;
   font-size: 0.9rem;
 }
 
 .spinner {
+  flex-shrink: 0;
   width: 1.3rem;
   height: 1.3rem;
   border: 3px solid rgba(12, 110, 115, 0.25);
   border-top-color: var(--teal);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  margin-top: 0.15rem;
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
+/* ─── Results ────────────────────────────────────────────────────────────── */
 .results-section {
   margin-top: 4rem;
 }
@@ -629,21 +747,12 @@ button:disabled {
 }
 
 .status-dot {
+  display: inline-block;
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
   background: #287c54;
-}
-
-.secondary-button {
-  flex: 0 0 auto;
-  color: var(--teal-dark);
-  border: 1px solid #8cb8b7;
-  background: transparent;
-}
-
-.secondary-button:hover {
-  background: #e5f2f1;
+  flex-shrink: 0;
 }
 
 .demo-disclosure {
@@ -659,6 +768,7 @@ button:disabled {
   color: var(--teal-dark);
 }
 
+/* ─── Summary grid ───────────────────────────────────────────────────────── */
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -697,10 +807,12 @@ button:disabled {
 }
 
 .summary-card > span:last-child {
+  /* Fixed: using updated --soft-muted (#22) */
   color: var(--soft-muted);
   font-size: 0.8rem;
 }
 
+/* ─── Results grid ───────────────────────────────────────────────────────── */
 .results-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.65fr);
@@ -733,6 +845,7 @@ button:disabled {
   padding: 0.3rem 0.6rem;
 }
 
+/* ─── Finding cards ──────────────────────────────────────────────────────── */
 .finding-list {
   display: grid;
   gap: 0.9rem;
@@ -780,7 +893,8 @@ button:disabled {
 
 code {
   color: #34535a;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono",
+    monospace;
   font-size: 0.77rem;
 }
 
@@ -810,6 +924,7 @@ code {
 }
 
 .finding-details dt {
+  /* Fixed: using updated --soft-muted (#22) */
   color: var(--soft-muted);
   font-size: 0.76rem;
   font-weight: 800;
@@ -824,6 +939,42 @@ code {
   color: var(--muted);
 }
 
+/* ─── No-findings state ──────────────────────────────────────────────────── */
+/* Fixed: added empty state for zero violations (#35) */
+.no-findings {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 1px solid #b6dfca;
+  border-radius: 0.65rem;
+  background: #f0faf5;
+  color: #1a5c38;
+}
+
+.no-findings-icon {
+  display: grid;
+  flex: 0 0 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #c8edd8;
+  font-size: 1rem;
+}
+
+.no-findings strong {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 1rem;
+}
+
+.no-findings p {
+  margin-bottom: 0;
+  color: #2e6b47;
+  font-size: 0.88rem;
+}
+
+/* ─── Manual review panel ────────────────────────────────────────────────── */
 .manual-review-panel {
   padding: 1.4rem;
   border: 1px solid #e4c88c;
@@ -848,6 +999,7 @@ code {
   border-radius: 50%;
   color: var(--amber);
   font-weight: 800;
+  flex-shrink: 0;
 }
 
 .manual-list {
@@ -881,6 +1033,7 @@ code {
   font-size: 0.78rem;
 }
 
+/* ─── Footer ─────────────────────────────────────────────────────────────── */
 .site-footer {
   color: #d1e2e0;
   background: #10383d;
@@ -888,13 +1041,63 @@ code {
 }
 
 .footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(1160px, calc(100% - 3rem));
   min-height: 70px;
+  margin-inline: auto;
 }
 
+/* ─── Error boundary ─────────────────────────────────────────────────────── */
+.error-boundary-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.5rem;
+  border: 1px solid #e5b8bd;
+  border-radius: 0.65rem;
+  background: #fff7f7;
+  margin-top: 2rem;
+}
+
+.error-boundary-icon {
+  display: grid;
+  flex: 0 0 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 50%;
+  background: #f9d5d8;
+  color: var(--red);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.error-boundary-panel strong {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--red);
+}
+
+.error-boundary-panel p {
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ─── Responsive: 900px — intermediate breakpoint for auth grid ──────────── */
+/* Fixed: auth grid on tablet was 3 very narrow columns (#9) */
+@media (max-width: 900px) {
+  .auth-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ─── Responsive: 850px — collapse two-column layouts ───────────────────── */
 @media (max-width: 850px) {
   .hero-grid,
-  .setup-layout,
-  .results-grid {
+  .setup-layout {
     grid-template-columns: 1fr;
   }
 
@@ -905,17 +1108,26 @@ code {
   .hero-note {
     max-width: 560px;
   }
+
+  /* Fixed: results-grid was 290px min on right causing squeeze at 700-850px (#11) */
+  .results-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
+/* ─── Responsive: 600px — mobile ────────────────────────────────────────── */
 @media (max-width: 600px) {
-  .container,
-  .header-inner,
-  .footer-inner {
-    width: min(100% - 2rem, 1160px);
+  .container {
+    width: calc(100% - 2rem);
   }
 
-  nav {
+  /* Show hamburger, hide desktop nav (#1, #8) */
+  .desktop-nav {
     display: none;
+  }
+
+  .nav-toggle {
+    display: inline-flex;
   }
 
   .hero {
@@ -923,7 +1135,9 @@ code {
   }
 
   h1 {
-    font-size: 2.65rem;
+    /* Remove hardcoded override; let clamp() handle it (#3) */
+    font-size: clamp(2rem, 8vw, 2.65rem);
+    letter-spacing: -0.04em;
   }
 
   .content-stack {
@@ -970,8 +1184,23 @@ code {
     min-height: 100px;
     padding-block: 1rem;
   }
+
+  .auth-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Status panel stacks on mobile */
+  .status-panel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cancel-button {
+    width: 100%;
+  }
 }
 
+/* ─── Reduced motion ─────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

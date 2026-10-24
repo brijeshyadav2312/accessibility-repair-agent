@@ -109,6 +109,7 @@ export class ScanJobOrchestrator {
   private readonly maxAttempts: number;
   private readonly retryDelayMs: number;
   private readonly concurrency: number;
+  private readonly autoStart: boolean;
   private readonly listeners = new Map<string, Set<ScanJobListener>>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly pending: string[] = [];
@@ -132,6 +133,7 @@ export class ScanJobOrchestrator {
     this.maxAttempts = validateAttempts(options.maxAttempts, DEFAULT_MAX_ATTEMPTS);
     this.retryDelayMs = Math.max(0, options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS);
     this.concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
+    this.autoStart = options.autoStart !== false;
     if (options.autoStart !== false) void this.resume();
   }
 
@@ -174,7 +176,7 @@ export class ScanJobOrchestrator {
     if (idempotencyKey) await this.idempotency.update('scan-jobs', (index = {}) => ({ ...index, [idempotencyKey]: id }));
     this.enqueue(id);
     this.dispatch(job.events[0]!, job);
-    void this.pump();
+    if (this.autoStart) void this.pump();
     return copy(job);
   }
 
@@ -257,7 +259,6 @@ export class ScanJobOrchestrator {
     if (this.closed || this.pendingIds.has(id) || this.active.has(id)) return;
     this.pendingIds.add(id);
     this.pending.push(id);
-    void this.pump();
   }
   private dispatch(event: ScanJobEvent, job: ScanJobRecord): void {
     for (const listener of this.listeners.get(job.id) ?? []) try { listener(copy(event), copy(job)); } catch { /* listener errors are isolated */ }

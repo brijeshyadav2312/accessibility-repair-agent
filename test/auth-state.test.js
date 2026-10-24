@@ -48,6 +48,11 @@ async function authFixture() {
       response.end('<!doctype html><html lang="en"><head><title>Unauthorized</title></head><body><main><h1>Unauthorized</h1></main></body></html>');
       return;
     }
+    if (request.url === '/storage-private') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(`<!doctype html><html lang="en"><head><title>Storage protected</title></head><body><main id="content">Loading</main><script>const authorized = localStorage.getItem('auth') === 'valid' && sessionStorage.getItem('mode') === 'user'; document.querySelector('#content').textContent = authorized ? 'Private area' : 'Sign in required';</script></body></html>`);
+      return;
+    }
     response.writeHead(200, { 'content-type': 'text/html' });
     response.end('<!doctype html><html lang="en"><head><title>Private</title></head><body><main><h1>Private area</h1><p>Accessible content.</p></main></body></html>');
   });
@@ -74,6 +79,12 @@ test('local auth-state paths require an explicit in-root file and reject remote/
     assert.equal(resolved.metadata.roleId, 'reviewer');
     assert.equal(resolved.metadata.roleName, 'Reviewer');
     assert.equal(resolved.metadata.source, 'path');
+    const wrappedFile = join(root, 'wrapped.json');
+    await writeFile(wrappedFile, JSON.stringify({ storageState: state, expiresAt: '2099-01-01T00:00:00.000Z' }));
+    const wrapped = await resolveAuthState({ storageState: wrappedFile, allowedLocalRoot: root });
+    assert.equal(wrapped.metadata.expiresAt, '2099-01-01T00:00:00.000Z');
+    await writeFile(join(root, 'bad-expiry.json'), JSON.stringify({ storageState: state, expiresAt: {} }));
+    await assert.rejects(() => resolveAuthState({ storageState: join(root, 'bad-expiry.json'), allowedLocalRoot: root }), (error) => error instanceof AuthStateError && error.code === 'invalid-expiry');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -89,6 +100,9 @@ test('redaction removes auth material from headers, URLs, and nested log data', 
   assert.deepEqual(redactHeaders({ Authorization: 'opaque-value', 'X-Trace': 'visible' }), { Authorization: '[REDACTED]', 'X-Trace': 'visible' });
   assert.deepEqual(redactLogData({ cookie: 'opaque-value', nested: { sessionId: 'opaque-value' }, label: 'visible' }), { cookie: '[REDACTED]', nested: { sessionId: '[REDACTED]' }, label: 'visible' });
   assert.deepEqual(redactPersistedAuthInput({ storageState: { cookies: [{ value: 'opaque-value' }] }, role: 'reviewer' }), { role: 'reviewer' });
+  const persisted = redactPersistedAuthInput({ authState: { sessionStorage: [{ origin: 'https://example.test', entries: [{ name: 'session-token', value: 'opaque-value' }] }] } });
+  assert.doesNotMatch(JSON.stringify(persisted), /opaque-value/);
+  assert.equal(persisted.authState.sessionStorage[0].entries[0].value, '[REDACTED]');
 });
 
 test('auth failures are classified without retaining raw page text', () => {
@@ -113,6 +127,23 @@ test('authenticated scans apply local state, preserve role identity, and keep ra
     assert.equal(result.metadata.authRoleId, 'user');
     assert.equal(result.metadata.authStateSource, 'memory');
     assert.doesNotMatch(JSON.stringify(result.metadata), /opaque-secret|valid/);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('new browser contexts apply localStorage and declarative sessionStorage before page scripts run', async () => {
+  const fixture = await authFixture();
+  try {
+    const result = await scanPage({
+      url: `${fixture.origin}/storage-private`,
+      storageState: { cookies: [], origins: [{ origin: fixture.origin, localStorage: [{ name: 'auth', value: 'valid' }] }] },
+      sessionStorage: [{ origin: fixture.origin, entries: [{ name: 'mode', value: 'user' }] }],
+      role: 'storage-user',
+      urlPolicy: { allowHttp: true, allowLocalhost: true, allowedPorts: [Number(new URL(fixture.origin).port)] },
+    });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.metadata.authRoleId, 'storage-user');
   } finally {
     await fixture.close();
   }

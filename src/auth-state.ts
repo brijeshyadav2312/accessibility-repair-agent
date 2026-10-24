@@ -254,6 +254,18 @@ export function redactLogData(value: unknown, keyHint = ''): unknown {
 export function redactPersistedAuthInput<T>(value: T): T {
   const visit = (entry: unknown, keyHint = ''): unknown => {
     if (keyHint === 'storageState' && typeof entry === 'object' && entry !== null) return undefined;
+    if (keyHint === 'sessionStorage' && Array.isArray(entry)) {
+      return entry.map((declaration) => {
+        if (!isRecord(declaration) || !Array.isArray(declaration.entries)) return '[REDACTED]';
+        return {
+          ...(typeof declaration.origin === 'string' ? { origin: declaration.origin } : {}),
+          entries: declaration.entries.map((item) => isRecord(item) ? {
+            ...(typeof item.name === 'string' ? { name: item.name } : {}),
+            value: '[REDACTED]',
+          } : '[REDACTED]'),
+        };
+      });
+    }
     if (Array.isArray(entry)) return entry.map((item) => visit(item));
     if (isRecord(entry)) {
       const output: Record<string, unknown> = {};
