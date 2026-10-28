@@ -227,48 +227,51 @@ export default function ScanForm({
             </span>
           </div>
 
-          <p className="field-help">
-            Authenticated scans use a Playwright storage-state file already on this
-            machine. Credentials never pass through this form.
-          </p>
+          <div className="advanced-auth-section">
+            <p className="field-help auth-section-note">
+              Authenticated scans use a Playwright storage-state file already on this
+              machine. Credentials never pass through this form.
+            </p>
 
-          <div className="field">
-            <label htmlFor="auth-state-path">Storage-state path</label>
-            <input
-              id="auth-state-path"
-              type="text"
-              autoComplete="off"
-              value={authStatePath}
-              onChange={(event) => setAuthStatePath(event.target.value)}
-              placeholder="/trusted/auth/user.json"
-            />
+            <div className="field">
+              <label htmlFor="auth-state-path">Storage-state path</label>
+              <input
+                id="auth-state-path"
+                type="text"
+                autoComplete="off"
+                value={authStatePath}
+                onChange={(event) => setAuthStatePath(event.target.value)}
+                placeholder="/trusted/auth/user.json"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="auth-state-root">Allowed root</label>
+              <input
+                id="auth-state-root"
+                type="text"
+                autoComplete="off"
+                value={authStateRoot}
+                onChange={(event) => setAuthStateRoot(event.target.value)}
+                placeholder="/trusted/auth"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="auth-role">Role identity</label>
+              <input
+                id="auth-role"
+                type="text"
+                autoComplete="off"
+                value={authRole}
+                onChange={(event) => setAuthRole(event.target.value)}
+                placeholder="user or admin"
+                aria-describedby="auth-role-help"
+              />
+              <p className="field-help" id="auth-role-help">
+                Requires <code>ALLOW_LOCAL_AUTH_STATE=true</code>. Expired sessions and
+                login redirects are reported as authentication failures.
+              </p>
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="auth-state-root">Allowed root</label>
-            <input
-              id="auth-state-root"
-              type="text"
-              autoComplete="off"
-              value={authStateRoot}
-              onChange={(event) => setAuthStateRoot(event.target.value)}
-              placeholder="/trusted/auth"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="auth-role">Role identity</label>
-            <input
-              id="auth-role"
-              type="text"
-              autoComplete="off"
-              value={authRole}
-              onChange={(event) => setAuthRole(event.target.value)}
-              placeholder="user or admin"
-            />
-          </div>
-          <p className="field-help">
-            Requires <code>ALLOW_LOCAL_AUTH_STATE=true</code>. Expired sessions and
-            login redirects are reported as authentication failures.
-          </p>
         </div>
       </details>
 

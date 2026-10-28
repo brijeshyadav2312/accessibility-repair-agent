@@ -371,6 +371,17 @@ export default function ScanResults({
                 placeholder="Search rule, element, or route"
                 aria-controls="issue-list"
               />
+              {query ? (
+                <button
+                  type="button"
+                  className="search-clear-btn"
+                  onClick={() => setQuery("")}
+                  title="Clear search text"
+                  aria-label="Clear search text"
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              ) : null}
             </div>
             <div className="filter-field">
               <label htmlFor="severity-filter">Impact</label>
@@ -412,27 +423,77 @@ export default function ScanResults({
                 </span>
               </div>
             ) : null}
-            {filtersActive ? (
-              <button
-                className="text-button"
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setSeverityFilter("all");
-                  setRouteFilter("all");
-                }}
-              >
-                Clear filters
-              </button>
-            ) : null}
           </div>
         ) : null}
 
-        <p className="result-count" role="status" aria-live="polite">
-          {filtersActive
-            ? `Showing ${filtered.length} of ${totalRules} rules`
-            : `${totalElements} element${totalElements === 1 ? "" : "s"} affected`}
-        </p>
+        {totalRules > 0 ? (
+          filtersActive ? (
+            <div className="active-filters-bar" role="region" aria-label="Active filters">
+              <div className="active-filter-tags">
+                <span className="active-filters-label">
+                  <Icon name="filter" size={13} />
+                  <span>Active filters:</span>
+                </span>
+                {severityFilter !== "all" ? (
+                  <button
+                    type="button"
+                    className={`filter-chip filter-chip--${severityFilter.toLowerCase()}`}
+                    onClick={() => setSeverityFilter("all")}
+                    title={`Remove ${severityFilter} impact filter`}
+                    aria-label={`Remove ${severityFilter} impact filter`}
+                  >
+                    <span>Impact: <strong>{SEVERITY_LABELS[severityFilter]}</strong></span>
+                    <Icon name="close" size={12} />
+                  </button>
+                ) : null}
+                {routeFilter !== "all" ? (
+                  <button
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => setRouteFilter("all")}
+                    title="Remove route filter"
+                    aria-label={`Remove route filter ${routeFilter}`}
+                  >
+                    <span>Route: <strong>{routeLabel(routeFilter)}</strong></span>
+                    <Icon name="close" size={12} />
+                  </button>
+                ) : null}
+                {query.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    className="filter-chip"
+                    onClick={() => setQuery("")}
+                    title="Remove search query"
+                    aria-label={`Remove search filter ${query.trim()}`}
+                  >
+                    <span>Search: <strong>&ldquo;{query.trim()}&rdquo;</strong></span>
+                    <Icon name="close" size={12} />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="clear-all-filters-btn"
+                  onClick={() => {
+                    setQuery("");
+                    setSeverityFilter("all");
+                    setRouteFilter("all");
+                  }}
+                >
+                  Clear all
+                </button>
+              </div>
+              <p className="result-count" role="status" aria-live="polite">
+                Showing <strong>{filtered.length}</strong> of {totalRules} rules
+              </p>
+            </div>
+          ) : (
+            <div className="filter-summary-bar">
+              <p className="result-count" role="status" aria-live="polite">
+                Showing all <strong>{totalRules}</strong> rules · {totalElements} element{totalElements === 1 ? "" : "s"} affected
+              </p>
+            </div>
+          )
+        ) : null}
 
         <div className="issue-list" id="issue-list">
           {totalRules === 0 ? (
@@ -455,7 +516,19 @@ export default function ScanResults({
               </span>
               <div>
                 <strong>No rules match these filters</strong>
-                <p>Try a different impact, route, or search term.</p>
+                <p>Try adjusting your search query, impact, or route filter.</p>
+                <button
+                  type="button"
+                  className="button button--secondary button--sm empty-reset-btn"
+                  onClick={() => {
+                    setQuery("");
+                    setSeverityFilter("all");
+                    setRouteFilter("all");
+                  }}
+                >
+                  <Icon name="close" size={13} />
+                  Reset all filters
+                </button>
               </div>
             </div>
           ) : (
