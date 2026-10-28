@@ -548,9 +548,9 @@ export default function HomePage() {
           </div>
 
           <div className="topbar-actions">
-            <a href="/help" className="topbar-link" title="Help center and Q&A documentation">
-              <Icon name="help" size={15} />
-              <span>Help & Q&A</span>
+            <a href="/help" className="topbar-link" title="Help center and Q&A documentation" aria-label="Help & Documentation">
+              <Icon name="help" size={16} />
+              <span className="topbar-link-text">Help & Q&A</span>
             </a>
             <span className={`status-chip status-chip--${status.tone}`}>
               <span className="status-dot" aria-hidden="true" />
@@ -565,10 +565,11 @@ export default function HomePage() {
               type="button"
               aria-expanded={sidebarOpen}
               aria-controls="scan-rail"
+              aria-label={sidebarOpen ? "Hide scan setup" : "Open scan setup"}
               onClick={() => setSidebarOpen((open) => !open)}
             >
               <Icon name={sidebarOpen ? "close" : "sliders"} size={16} />
-              {sidebarOpen ? "Hide setup" : "Scan setup"}
+              <span className="rail-toggle-text">{sidebarOpen ? "Hide setup" : "Scan setup"}</span>
             </button>
           </div>
         </header>

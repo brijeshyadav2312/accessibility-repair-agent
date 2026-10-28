@@ -380,9 +380,9 @@ export default function HelpPage() {
         </div>
 
         <div className="topbar-actions">
-          <a href="/" className="topbar-link topbar-link--primary">
+          <a href="/" className="topbar-link topbar-link--primary" aria-label="Launch Scanner">
             <Icon name="scan" size={15} />
-            <span>Launch Scanner</span>
+            <span className="topbar-link-text">Launch Scanner</span>
           </a>
         </div>
       </header>
@@ -404,7 +404,9 @@ export default function HelpPage() {
           <div className="help-search-box">
             <Icon name="search" size={18} className="help-search-icon" />
             <input
+              id="help-search-input"
               type="search"
+              aria-label="Search guides and documentation"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search guides (e.g. authentication, WCAG AA, export SARIF, filters)..."
@@ -424,44 +426,65 @@ export default function HelpPage() {
           </div>
         </section>
 
-        {/* 3-Step Workflow Cards */}
-        <section className="help-workflow-section" aria-labelledby="workflow-title">
-          <h3 id="workflow-title" className="sr-only">How it works</h3>
-          <div className="help-workflow-grid">
-            <div className="workflow-card">
-              <span className="workflow-step-num" aria-hidden="true">01</span>
-              <div className="workflow-card-head">
-                <Icon name="sliders" size={18} />
-                <h4>Configure Target</h4>
-              </div>
-              <p>
-                Enter your target URL, choose your conformance baseline (WCAG A, AA, or AAA), and select Single Page, Site Sample, or Flow.
-              </p>
+        {/* When searching, show search summary banner and hide workflow cards so results appear at the very top */}
+        {searchQuery.trim() ? (
+          <div className="search-active-banner" role="status" aria-live="polite">
+            <div className="search-active-info">
+              <Icon name="search" size={15} />
+              <span>
+                Found <strong>{filteredItems.length}</strong> guide{filteredItems.length === 1 ? "" : "s"} matching &ldquo;{searchQuery.trim()}&rdquo;
+              </span>
             </div>
-
-            <div className="workflow-card">
-              <span className="workflow-step-num" aria-hidden="true">02</span>
-              <div className="workflow-card-head">
-                <Icon name="play" size={18} />
-                <h4>Automated Engine</h4>
-              </div>
-              <p>
-                Playwright launches Chromium, Firefox, or WebKit in a local sandbox. Axe-core analyzes the rendered DOM with zero telemetry.
-              </p>
-            </div>
-
-            <div className="workflow-card">
-              <span className="workflow-step-num" aria-hidden="true">03</span>
-              <div className="workflow-card-head">
-                <Icon name="wrench" size={18} />
-                <h4>Inspect & Remediate</h4>
-              </div>
-              <p>
-                Review rule-grouped finding cards with verbatim HTML snippets, filter by impact or route, and export to Markdown, HTML, JSON, or SARIF.
-              </p>
-            </div>
+            <button
+              type="button"
+              className="clear-search-pill"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search filter"
+            >
+              <Icon name="close" size={12} />
+              <span>Clear search</span>
+            </button>
           </div>
-        </section>
+        ) : (
+          /* 3-Step Workflow Cards shown on default view */
+          <section className="help-workflow-section" aria-labelledby="workflow-title">
+            <h3 id="workflow-title" className="sr-only">How it works</h3>
+            <div className="help-workflow-grid">
+              <div className="workflow-card">
+                <span className="workflow-step-num" aria-hidden="true">01</span>
+                <div className="workflow-card-head">
+                  <Icon name="sliders" size={18} />
+                  <h4>Configure Target</h4>
+                </div>
+                <p>
+                  Enter your target URL, choose your conformance baseline (WCAG A, AA, or AAA), and select Single Page, Site Sample, or Flow.
+                </p>
+              </div>
+
+              <div className="workflow-card">
+                <span className="workflow-step-num" aria-hidden="true">02</span>
+                <div className="workflow-card-head">
+                  <Icon name="play" size={18} />
+                  <h4>Automated Engine</h4>
+                </div>
+                <p>
+                  Playwright launches Chromium, Firefox, or WebKit in a local sandbox. Axe-core analyzes the rendered DOM with zero telemetry.
+                </p>
+              </div>
+
+              <div className="workflow-card">
+                <span className="workflow-step-num" aria-hidden="true">03</span>
+                <div className="workflow-card-head">
+                  <Icon name="wrench" size={18} />
+                  <h4>Inspect & Remediate</h4>
+                </div>
+                <p>
+                  Review rule-grouped finding cards with verbatim HTML snippets, filter by impact or route, and export to Markdown, HTML, JSON, or SARIF.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Q&A Section */}
         <section className="qa-section" aria-labelledby="qa-section-title">
@@ -532,7 +555,8 @@ export default function HelpPage() {
               </div>
             ) : (
               filteredItems.map((item) => {
-                const isOpen = expandedIds.has(item.id);
+                const isSearching = searchQuery.trim().length > 0;
+                const isOpen = isSearching || expandedIds.has(item.id);
                 return (
                   <article key={item.id} className={`qa-card ${isOpen ? "is-open" : ""}`}>
                     <button

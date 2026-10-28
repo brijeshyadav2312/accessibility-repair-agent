@@ -747,6 +747,22 @@ main:focus,
   margin-top: 0.75rem;
 }
 
+.advanced[open] .advanced-body {
+  animation: advancedSlideDown 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top;
+}
+
+@keyframes advancedSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .advanced-auth-section {
   display: grid;
   gap: 0.75rem;
@@ -1281,6 +1297,22 @@ main:focus,
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+.export-menu[open] .export-menu-list {
+  animation: exportMenuSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top right;
+}
+
+@keyframes exportMenuSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .export-menu-list a {
@@ -1949,12 +1981,29 @@ main:focus,
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg) translateY(-1px);
-  transition: transform 0.15s ease;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .disclosure[open] > summary::after,
 .sub-disclosure[open] > summary::after {
   transform: rotate(-135deg) translateY(-1px);
+}
+
+.disclosure[open] > :not(summary),
+.sub-disclosure[open] > :not(summary) {
+  animation: smoothDisclosureOpen 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top;
+}
+
+@keyframes smoothDisclosureOpen {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .disclosure > summary:hover,
@@ -2617,7 +2666,19 @@ main:focus,
 
   .scan-rail--open {
     display: flex;
+    animation: railSlideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
+
+@keyframes railSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 
   .workspace {
     padding: 1.1rem 1rem 3rem;
@@ -2627,6 +2688,26 @@ main:focus,
 @media (max-width: 640px) {
   :root {
     --topbar-h: 3.85rem;
+  }
+
+  .topbar-link-text,
+  .rail-toggle-text {
+    display: none;
+  }
+
+  .topbar-link,
+  .rail-toggle {
+    width: 2.35rem;
+    height: 2.35rem;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+    padding: 0;
+    justify-content: center;
+    border-radius: 9999px;
+  }
+
+  .topbar-actions {
+    gap: 0.45rem;
   }
 
   .topbar-title p {
@@ -3275,4 +3356,65 @@ main:focus,
   max-width: 240px;
   margin: 0 auto;
   text-decoration: none;
+}
+
+/* ─── Search active banner on Help page ───────────────────────────────────── */
+.search-active-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 auto 2.25rem;
+  max-width: 820px;
+  padding: 0.85rem 1.15rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgba(16, 35, 43, 0.05);
+  animation: bannerSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.search-active-info {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.search-active-info strong {
+  font-weight: 700;
+  color: var(--teal);
+}
+
+.clear-search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.75rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.clear-search-pill:hover {
+  border-color: var(--red);
+  background: var(--red-pale);
+  color: var(--red);
 }
