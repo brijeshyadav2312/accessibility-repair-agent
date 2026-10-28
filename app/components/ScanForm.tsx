@@ -1,9 +1,15 @@
 "use client";
 
 import { Dispatch, FormEvent, SetStateAction } from "react";
+import Icon, { type IconName } from "./Icon";
+import {
+  CONFORMANCE_LEVELS,
+  type ConformanceLevel,
+} from "../../src/wcag-levels";
 
 export type ScanScope = "page" | "site" | "flow";
 export type ScanState = "idle" | "scanning" | "complete";
+export type BrowserEngine = "chromium" | "firefox" | "webkit";
 
 export type ScanJob = {
   id: string;
@@ -15,11 +21,15 @@ export type ScanJob = {
 interface ScanFormProps {
   url: string;
   setUrl: Dispatch<SetStateAction<string>>;
+  level: ConformanceLevel;
+  setLevel: Dispatch<SetStateAction<ConformanceLevel>>;
   scope: ScanScope;
   setScope: Dispatch<SetStateAction<ScanScope>>;
   flowJson: string;
   setFlowJson: Dispatch<SetStateAction<string>>;
   flowJsonError: string;
+  browser: BrowserEngine;
+  setBrowser: Dispatch<SetStateAction<BrowserEngine>>;
   authStatePath: string;
   setAuthStatePath: Dispatch<SetStateAction<string>>;
   authStateRoot: string;
@@ -31,14 +41,50 @@ interface ScanFormProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
 
+const LEVEL_HELP: Record<ConformanceLevel, string> = {
+  A: "Essential barriers only. Fastest pass, but contrast and other AA criteria are skipped.",
+  AA: "Recommended. Every A criterion plus contrast, resize, and target size.",
+  AAA: "Strictest automated set. Adds enhanced contrast; some AAA criteria still need human review.",
+};
+
+const SCOPES: Array<{
+  value: ScanScope;
+  label: string;
+  desc: string;
+  icon: IconName;
+}> = [
+  {
+    value: "page",
+    label: "Single page",
+    desc: "One rendered URL",
+    icon: "scan",
+  },
+  {
+    value: "site",
+    label: "Site sample",
+    desc: "Up to 10 same-origin pages",
+    icon: "layers",
+  },
+  {
+    value: "flow",
+    label: "Interactive flow",
+    desc: "Click and scan UI states",
+    icon: "route",
+  },
+];
+
 export default function ScanForm({
   url,
   setUrl,
+  level,
+  setLevel,
   scope,
   setScope,
   flowJson,
   setFlowJson,
   flowJsonError,
+  browser,
+  setBrowser,
   authStatePath,
   setAuthStatePath,
   authStateRoot,
@@ -49,198 +95,191 @@ export default function ScanForm({
   scanState,
   onSubmit,
 }: ScanFormProps) {
+  const scanning = scanState === "scanning";
+
   return (
-    <div className="card setup-card">
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">Start a scan</p>
-          <h2 id="setup-title">What would you like to review?</h2>
-        </div>
-        <span className="demo-badge live-badge">
-          <span aria-hidden="true">●</span> Live local scan
-        </span>
+    <form
+      className="scan-form"
+      onSubmit={onSubmit}
+      noValidate
+      aria-labelledby="scan-setup-title"
+    >
+      <div className="field">
+        <label htmlFor="target-url">Target URL</label>
+        <input
+          id="target-url"
+          name="target-url"
+          type="url"
+          inputMode="url"
+          autoComplete="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+          aria-describedby={urlError ? "target-url-help target-url-error" : "target-url-help"}
+          aria-invalid={Boolean(urlError)}
+          className={urlError ? "input-error" : ""}
+          placeholder="https://example.com"
+        />
+        {urlError ? (
+          <p className="error-message" id="target-url-error" role="alert" aria-live="assertive">
+            <Icon name="alert" size={14} /> {urlError}
+          </p>
+        ) : (
+          <p className="field-help" id="target-url-help">
+            HTTPS by default. Local HTTP is allowed only when the server enables it.
+          </p>
+        )}
       </div>
 
-      <form onSubmit={onSubmit} noValidate aria-labelledby="setup-title">
-        <div className="form-field">
-          <label htmlFor="target-url">Website URL</label>
-          <p className="field-help" id="target-url-help">
-            The local scanner opens the page with Playwright and runs axe-core.
-            Only HTTPS targets are allowed by default.
-          </p>
-          <input
-            id="target-url"
-            name="target-url"
-            type="url"
-            inputMode="url"
-            autoComplete="url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            aria-describedby={
-              urlError ? "target-url-help target-url-error" : "target-url-help"
-            }
-            aria-invalid={Boolean(urlError)}
-            className={urlError ? "input-error" : ""}
-            placeholder="https://example.com"
-          />
-          {urlError ? (
-            <p
-              className="error-message"
-              id="target-url-error"
-              role="alert"
-              aria-live="assertive"
-            >
-              <span aria-hidden="true">!</span> {urlError}
-            </p>
-          ) : null}
+      <fieldset className="field">
+        <legend>Conformance level</legend>
+        <div className="segmented">
+          {CONFORMANCE_LEVELS.map((option) => (
+            <label className="segment" key={option}>
+              <input
+                type="radio"
+                name="level"
+                value={option}
+                checked={level === option}
+                onChange={() => setLevel(option)}
+              />
+              <span>{option}</span>
+            </label>
+          ))}
         </div>
-
-        <fieldset className="scope-fieldset">
-          <legend>Scan scope</legend>
-          <p className="field-help" id="scope-help">
-            Choose a page, a bounded same-origin sample, or a safe read-only
-            interactive flow.
-          </p>
-          <div className="scope-options" role="radiogroup" aria-describedby="scope-help">
-            {(
-              [
-                {
-                  value: "page" as ScanScope,
-                  label: "Single page",
-                  desc: "Run Playwright and axe-core against the entered URL",
-                },
-                {
-                  value: "site" as ScanScope,
-                  label: "Same-origin sample",
-                  desc: "Scan up to 10 same-origin pages with safety limits",
-                },
-                {
-                  value: "flow" as ScanScope,
-                  label: "Interactive flow",
-                  desc: "Open menus, fill safe fields, and scan named UI states",
-                },
-              ] as const
-            ).map(({ value, label, desc }) => (
-              <label
-                key={value}
-                className={`scope-option ${scope === value ? "selected" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="scope"
-                  value={value}
-                  checked={scope === value}
-                  onChange={() => setScope(value)}
-                />
-                <span>
-                  <strong>{label}</strong>
-                  <small>{desc}</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {scope === "flow" ? (
-          <div className="form-field">
-            <label htmlFor="flow-json">Flow definition</label>
-            <p className="field-help" id="flow-json-help">
-              Version 1 supports goto, click, fill, press, hover, scroll,
-              waitFor, waitForUrl, and scan. Submissions, downloads, external
-              navigation, and arbitrary code are blocked.
-            </p>
-            <textarea
-              id="flow-json"
-              name="flow-json"
-              value={flowJson}
-              onChange={(e) => setFlowJson(e.target.value)}
-              aria-describedby={
-                flowJsonError
-                  ? "flow-json-help flow-json-error"
-                  : "flow-json-help"
-              }
-              aria-invalid={Boolean(flowJsonError)}
-              rows={9}
-              spellCheck={false}
-              className={flowJsonError ? "input-error" : ""}
-            />
-            {flowJsonError ? (
-              <p
-                className="error-message"
-                id="flow-json-error"
-                role="alert"
-                aria-live="assertive"
-              >
-                <span aria-hidden="true">!</span> {flowJsonError}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <details className="auth-details">
-          <summary>Optional authenticated scan (local only)</summary>
-          <p className="field-help">
-            Use a Playwright storage-state JSON file already on this machine.
-            Credentials are never uploaded through this form. The API must be
-            started with <code>ALLOW_LOCAL_AUTH_STATE=true</code>.
-          </p>
-          <div className="auth-grid">
-            <div className="form-field">
-              <label htmlFor="auth-state-path">Storage-state file path</label>
-              <input
-                id="auth-state-path"
-                type="text"
-                autoComplete="off"
-                value={authStatePath}
-                onChange={(e) => setAuthStatePath(e.target.value)}
-                placeholder="/trusted/auth/user.json"
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor="auth-state-root">Allowed local root</label>
-              <input
-                id="auth-state-root"
-                type="text"
-                autoComplete="off"
-                value={authStateRoot}
-                onChange={(e) => setAuthStateRoot(e.target.value)}
-                placeholder="/trusted/auth"
-              />
-            </div>
-            <div className="form-field">
-              <label htmlFor="auth-role">Role identity</label>
-              <input
-                id="auth-role"
-                type="text"
-                autoComplete="off"
-                value={authRole}
-                onChange={(e) => setAuthRole(e.target.value)}
-                placeholder="user or admin"
-              />
-            </div>
-          </div>
-          <p className="field-help">
-            Expired sessions, login redirects, MFA, CAPTCHA, and unauthorized
-            responses are reported as authentication failures and are not
-            retried endlessly.
-          </p>
-        </details>
-
-        <button
-          className="primary-button"
-          type="submit"
-          disabled={scanState === "scanning"}
-        >
-          {scanState === "scanning"
-            ? "Running accessibility scan…"
-            : "Start accessibility scan"}
-          <span aria-hidden="true">→</span>
-        </button>
-        <p className="form-footnote">
-          <span aria-hidden="true">◆</span> Results include automated findings
-          and checks that need human review.
+        <p className="field-help" id="level-help">
+          {LEVEL_HELP[level]}
         </p>
-      </form>
-    </div>
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>Scope</legend>
+        <div className="scope-list">
+          {SCOPES.map((option) => (
+            <label
+              className={`scope-option ${scope === option.value ? "is-selected" : ""}`}
+              key={option.value}
+            >
+              <input
+                type="radio"
+                name="scope"
+                value={option.value}
+                checked={scope === option.value}
+                onChange={() => setScope(option.value)}
+              />
+              <span className="scope-icon" aria-hidden="true">
+                <Icon name={option.icon} size={16} />
+              </span>
+              <span className="scope-body">
+                <strong>{option.label}</strong>
+                <small>{option.desc}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {scope === "flow" ? (
+        <div className="field">
+          <label htmlFor="flow-json">Flow definition</label>
+          <textarea
+            id="flow-json"
+            name="flow-json"
+            value={flowJson}
+            onChange={(event) => setFlowJson(event.target.value)}
+            aria-describedby={flowJsonError ? "flow-json-help flow-json-error" : "flow-json-help"}
+            aria-invalid={Boolean(flowJsonError)}
+            rows={8}
+            spellCheck={false}
+            className={flowJsonError ? "input-error" : ""}
+          />
+          {flowJsonError ? (
+            <p className="error-message" id="flow-json-error" role="alert" aria-live="assertive">
+              <Icon name="alert" size={14} /> {flowJsonError}
+            </p>
+          ) : (
+            <p className="field-help" id="flow-json-help">
+              Version 1 supports goto, click, fill, press, hover, scroll, waitFor,
+              waitForUrl, and scan. Destructive actions are rejected.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      <details className="advanced">
+        <summary>
+          <Icon name="sliders" size={15} />
+          Advanced options
+        </summary>
+        <div className="advanced-body">
+          <div className="field">
+            <label htmlFor="browser-engine">Browser engine</label>
+            <span className="select-wrap">
+              <select
+                id="browser-engine"
+                value={browser}
+                onChange={(event) => setBrowser(event.target.value as BrowserEngine)}
+              >
+                <option value="chromium">Chromium</option>
+                <option value="firefox">Firefox</option>
+                <option value="webkit">WebKit</option>
+              </select>
+              <Icon name="chevron-down" size={14} className="select-chevron" />
+            </span>
+          </div>
+
+          <p className="field-help">
+            Authenticated scans use a Playwright storage-state file already on this
+            machine. Credentials never pass through this form.
+          </p>
+
+          <div className="field">
+            <label htmlFor="auth-state-path">Storage-state path</label>
+            <input
+              id="auth-state-path"
+              type="text"
+              autoComplete="off"
+              value={authStatePath}
+              onChange={(event) => setAuthStatePath(event.target.value)}
+              placeholder="/trusted/auth/user.json"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="auth-state-root">Allowed root</label>
+            <input
+              id="auth-state-root"
+              type="text"
+              autoComplete="off"
+              value={authStateRoot}
+              onChange={(event) => setAuthStateRoot(event.target.value)}
+              placeholder="/trusted/auth"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="auth-role">Role identity</label>
+            <input
+              id="auth-role"
+              type="text"
+              autoComplete="off"
+              value={authRole}
+              onChange={(event) => setAuthRole(event.target.value)}
+              placeholder="user or admin"
+            />
+          </div>
+          <p className="field-help">
+            Requires <code>ALLOW_LOCAL_AUTH_STATE=true</code>. Expired sessions and
+            login redirects are reported as authentication failures.
+          </p>
+        </div>
+      </details>
+
+      <button className="cta-button" type="submit" disabled={scanning}>
+        <Icon name="play" size={16} />
+        {scanning ? "Scanning…" : "Run accessibility scan"}
+      </button>
+      <p className="form-note">
+        <Icon name="shield" size={13} />
+        Local-only. Page content never leaves this machine.
+      </p>
+    </form>
   );
 }

@@ -2,6 +2,7 @@ import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page
 import AxeBuilder from '@axe-core/playwright';
 import { applySessionStorageSetup, applyStorageStateToPage, AuthStateError, authMetadataFields, classifyPageAuthFailure, redactLogData, redactUrl, resolveAuthState, type AuthStateMetadata, type AuthStateOptions, type StorageStateSource } from './auth-state.js';
 import { scanFixture } from './fixture-scanner.js';
+import type { ScanHooks } from './progress.js';
 import { validateUrlSafety, type UrlSafetyPolicy } from './url-safety.js';
 import type { FixturePageInput, FixtureRuleResult, ScanResult } from './types.js';
 
@@ -90,8 +91,9 @@ async function waitForPage(page: Page, options: BrowserScanOptions): Promise<voi
 }
 
 /** Scans an already navigated page without launching or closing its browser. */
-export async function scanPageInContext(page: Page, options: BrowserScanOptions): Promise<ScanResult> {
+export async function scanPageInContext(page: Page, options: BrowserScanOptions, hooks: ScanHooks = {}): Promise<ScanResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
+  await hooks.onProgress?.({ phase: 'preparing-page', percent: 36, message: 'Applying the browser session and page settings.' });
   const safety = await validateUrlSafety(options.url, options.urlPolicy ?? { allowHttp: false });
   if (!safety.ok) {
     return scanFixture({
@@ -119,7 +121,11 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
       errors.push({ code: 'request-failed', message: `${redactUrl(request.url())}: ${String(redactLogData(failure))}`, route: redactUrl(safety.url) });
     });
 
+    if (!options.alreadyNavigated) {
+      await hooks.onProgress?.({ phase: 'navigating', percent: 40, message: `Loading ${redactUrl(safety.url)}.` });
+    }
     const response = options.alreadyNavigated ? null : await page.goto(safety.url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    await hooks.onProgress?.({ phase: 'settling', percent: 52, message: 'Waiting for the rendered DOM to settle.' });
     await waitForPage(page, options);
     if (authMetadata) {
       const authFailure = await classifyPageAuthFailure(page, options.navigationStatus ?? response?.status());
@@ -127,7 +133,9 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
     }
     const axe = new AxeBuilder({ page });
     if (options.tags?.length) axe.withTags(options.tags);
+    await hooks.onProgress?.({ phase: 'analyzing', percent: 68, message: 'Running axe-core rule checks on the rendered page.' });
     const results = await axe.analyze();
+    await hooks.onProgress?.({ phase: 'collecting', percent: 80, message: `Collecting evidence for ${results.violations.length} failing rule${results.violations.length === 1 ? '' : 's'}.` });
     const screenshot = await page.screenshot({ type: 'png', fullPage: true }).catch(() => undefined);
     const pageInput: FixturePageInput = {
       url: safety.url,
@@ -137,6 +145,7 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
       incomplete: results.incomplete.map(axeRuleToFixture),
       passes: results.passes.map(axeRuleToFixture),
     };
+    await hooks.onProgress?.({ phase: 'summarizing', percent: 90, message: 'Building the scan result.' });
     const scan = scanFixture({
       target: safety.url,
       pages: [pageInput],
@@ -170,12 +179,14 @@ export async function scanPageInContext(page: Page, options: BrowserScanOptions)
 }
 
 /** Runs a real Playwright + axe-core scan against one authorized page. */
-export async function scanPage(options: BrowserScanOptions): Promise<ScanResult> {
+export async function scanPage(options: BrowserScanOptions, hooks: ScanHooks = {}): Promise<ScanResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
+  await hooks.onProgress?.({ phase: 'preparing', percent: 8, message: 'Preparing the page scan.' });
   const safety = await validateUrlSafety(options.url, options.urlPolicy ?? { allowHttp: false });
   if (!safety.ok) return scanFixture({ target: options.url, pages: [], status: 'failed', errors: [{ code: `url-${safety.code}`, message: safety.message, route: options.url }], metadata: { scanner: 'playwright-axe', browser: options.browser ?? 'chromium' } });
   let resolvedAuth: Awaited<ReturnType<typeof resolveAuthState>>;
   try {
+    await hooks.onProgress?.({ phase: 'authenticating', percent: 14, message: 'Resolving the browser session.' });
     resolvedAuth = await resolveAuthState(authOptions(options));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -185,7 +196,10 @@ export async function scanPage(options: BrowserScanOptions): Promise<ScanResult>
   let browser: Browser | undefined;
   let context: BrowserContext | undefined;
   try {
-    browser = await browserType(options.browser ?? 'chromium').launch({ headless: true });
+    const browserName = options.browser ?? 'chromium';
+    await hooks.onProgress?.({ phase: 'launching', percent: 20, message: `Launching ${browserName}.` });
+    browser = await browserType(browserName).launch({ headless: true });
+    await hooks.onProgress?.({ phase: 'session', percent: 26, message: 'Creating an isolated browser context.' });
     context = await browser.newContext({
       viewport: options.viewport ?? { width: 1440, height: 900 },
       ...(options.userAgent === undefined ? {} : { userAgent: options.userAgent }),
@@ -194,8 +208,11 @@ export async function scanPage(options: BrowserScanOptions): Promise<ScanResult>
       ...(resolvedAuth ? { storageState: resolvedAuth.storageState } : {}),
     });
     if (resolvedAuth) await applySessionStorageSetup(context, resolvedAuth.sessionStorage);
+    await hooks.onProgress?.({ phase: 'opening-page', percent: 32, message: 'Opening a new browser page.' });
     const page = await context.newPage();
-    return await scanPageInContext(page, { ...options, ...(resolvedAuth ? { authMetadata: resolvedAuth.metadata } : {}) });
+    const scan = await scanPageInContext(page, { ...options, ...(resolvedAuth ? { authMetadata: resolvedAuth.metadata } : {}) }, hooks);
+    await hooks.onProgress?.({ phase: 'finalizing', percent: 94, message: 'Closing the browser and finalizing the result.' });
+    return scan;
   } catch (error) {
     return scanFixture({
       target: options.url,

@@ -97,6 +97,25 @@ test('crawl discovers same-origin pages and records external, private, unsupport
   }
 });
 
+test('a missing sitemap is recorded as a skip, not a partial scan failure', async (t) => {
+  const crawlSite = crawlOrSkip(t);
+  if (!crawlSite) return;
+  const fixture = await createBoundedCrawlerFixture();
+  try {
+    const result = await crawlSite(fixtureOptions(fixture, {
+      startUrls: [fixture.url('/simple')],
+      linkDiscovery: 'sitemap',
+      sitemapUrls: [fixture.url('/missing-sitemap.xml')],
+    }));
+    assert.equal(result.status, 'completed');
+    assert.equal(result.errors.length, 0);
+    assert.equal(result.manifest.partial, false);
+    assert.equal(result.skipped.some((entry) => entry.reason === 'sitemap-not-found'), true);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('sitemap and sitemap-index XML parsing is deterministic and bounded by the crawler contract', async (t) => {
   const parseSitemapXml = sitemapOrSkip(t);
   if (!parseSitemapXml) return;

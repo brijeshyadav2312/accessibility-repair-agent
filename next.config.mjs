@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
+const isDevelopment = process.env.NODE_ENV === "development";
+
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
   typescript: {
     tsconfigPath: "tsconfig.next.json",
   },
@@ -61,17 +65,20 @@ const nextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline'",
+              // Next.js dev mode compiles modules with eval(); production does not.
+              `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}`,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:",
               "font-src 'self'",
-              "connect-src 'self'",
+              // The dev server's hot-reload channel uses a WebSocket.
+              `connect-src 'self'${isDevelopment ? " ws: wss:" : ""}`,
               "worker-src 'none'",
               "object-src 'none'",
               "frame-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",
-              "upgrade-insecure-requests",
+              // Upgrading localhost HTTP subresources breaks the dev server.
+              ...(isDevelopment ? [] : ["upgrade-insecure-requests"]),
             ].join("; "),
           },
         ],

@@ -1,5 +1,7 @@
 export * from './types.js';
 export * from './stable.js';
+export * from './progress.js';
+export * from './wcag-levels.js';
 export * from './url-safety.js';
 export * from './auth-state.js';
 export * from './fingerprints.js';

@@ -126,9 +126,10 @@ export class ScanJobOrchestrator {
     this.jobs = new LocalFileStore(join(directory, 'jobs'));
     this.idempotency = new LocalFileStore(join(directory, 'indexes'));
     this.runner = options.runner ?? options.scanPage ?? (async (input, context) => {
-      if ('startUrls' in input) return crawlSite(input);
-      if ('flow' in input) return runInteractiveFlow(input.flow, { ...input, signal: context.signal, onProgress: context.reportProgress });
-      return scanPage(input);
+      const hooks = { onProgress: context.reportProgress, signal: context.signal };
+      if ('startUrls' in input) return crawlSite(input, hooks);
+      if ('flow' in input) return runInteractiveFlow(input.flow, { ...input, ...hooks });
+      return scanPage(input, hooks);
     });
     this.maxAttempts = validateAttempts(options.maxAttempts, DEFAULT_MAX_ATTEMPTS);
     this.retryDelayMs = Math.max(0, options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS);
@@ -302,12 +303,15 @@ export class ScanJobOrchestrator {
       signal: controller.signal,
       reportProgress: async (progress) => this.mutate(id, (current) => {
         if (current.status !== 'running') return { job: current };
-        const bounded = { ...progress, percent: Math.max(0, Math.min(99, progress.percent)) };
+        // Concurrent crawler workers can finish out of order; a progress bar must
+        // never move backwards, so keep the highest percentage reported so far.
+        const percent = Math.max(current.progress.percent, Math.max(0, Math.min(99, Math.round(progress.percent))));
+        const bounded = { ...progress, percent };
         return { job: { ...current, progress: bounded }, event: { type: 'progress' as const, progress: bounded, ...(progress.message === undefined ? {} : { message: progress.message }) } };
       }).then(() => undefined),
     };
     try {
-      await context.reportProgress({ phase: 'scanning', percent: 20, message: 'Scanning page.' });
+      await context.reportProgress({ phase: 'preparing', percent: 6, message: 'Preparing the scan worker.' });
       const executionInput = this.volatileInputs.get(id);
       if (started.requiresVolatileInput && !executionInput) {
         const result = scanFixture({
@@ -320,7 +324,16 @@ export class ScanJobOrchestrator {
         await this.mutate(id, (latest) => ({ job: { ...latest, status: 'failed' as const, progress: { phase: 'failed', percent: 100 }, result, error: { code: 'auth-state-unavailable', message: result.errors[0]!.message, transient: false, attempt: latest.attempt } }, event: { type: 'failed' as const, message: result.errors[0]!.message, error: { code: 'auth-state-unavailable', message: result.errors[0]!.message, transient: false, attempt: latest.attempt } } }));
         return;
       }
+      const runStartedAt = Date.now();
       const result = await this.runner(executionInput ?? started.input, context);
+      // Every report records when the run actually executed, independent of
+      // when the job was queued or persisted.
+      result.metadata = {
+        ...result.metadata,
+        scanStartedAt: new Date(runStartedAt).toISOString(),
+        scanCompletedAt: new Date().toISOString(),
+        scanDurationMs: Date.now() - runStartedAt,
+      };
       const current = await this.get(id);
       if (!current || current.status !== 'running') return;
       const error = result.status === 'failed' ? resultError(result, current.attempt) : undefined;

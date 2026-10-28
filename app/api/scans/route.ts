@@ -3,6 +3,7 @@ import { getScanJobOrchestrator } from '../../../dist/server-scan-jobs.js';
 import type { BrowserName } from '../../../dist/playwright-scanner.js';
 import { validateInteractiveFlow, type FlowDefinition } from '../../../dist/interactive-flows.js';
 import type { AuthStateOptions } from '../../../dist/auth-state.js';
+import { isConformanceLevel, tagsForLevel } from '../../../dist/wcag-levels.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,9 +82,14 @@ export async function POST(request: Request) {
     const browser = typeof body.browser === 'string' && browsers.has(body.browser as BrowserName)
       ? body.browser as BrowserName
       : 'chromium';
-    const tags = Array.isArray(body.tags) && body.tags.every((tag) => typeof tag === 'string')
-      ? body.tags.slice(0, 20).filter((tag) => tag.length <= 80) as string[]
-      : defaultTags;
+    // An explicit conformance level wins over raw tags so the UI and API agree
+    // on exactly which WCAG rule set was evaluated.
+    const level = isConformanceLevel(body.level) ? body.level : undefined;
+    const tags = level
+      ? tagsForLevel(level)
+      : Array.isArray(body.tags) && body.tags.every((tag) => typeof tag === 'string')
+        ? body.tags.slice(0, 20).filter((tag) => tag.length <= 80) as string[]
+        : defaultTags;
     const scope = body.scope === 'site' ? 'site' : body.scope === 'flow' ? 'flow' : 'page';
     const authState = authOptionsFromRequest(body);
     const urlPolicy = {

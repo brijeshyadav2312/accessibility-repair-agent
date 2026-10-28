@@ -4,7 +4,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Accessibility Repair Agent",
   description:
-    "Reviewable, evidence-led accessibility scans powered by Playwright and axe-core.",
+    "Run WCAG A, AA, or AAA audits with Playwright and axe-core, then review rule-grouped findings with fix guidance.",
+  applicationName: "Accessibility Repair Agent",
+  icons: {
+    icon: "/icon.svg",
+  },
   openGraph: {
     title: "Accessibility Repair Agent",
     description:
@@ -26,6 +30,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  themeColor: "#0a1f26",
+  colorScheme: "light",
 };
 
 export default function RootLayout({

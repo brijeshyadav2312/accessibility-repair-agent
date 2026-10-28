@@ -1,6 +1,7 @@
 "use client";
 
-import type { ScanScope, ScanJob } from "./ScanForm";
+import type { ScanJob, ScanScope } from "./ScanForm";
+import Icon from "./Icon";
 
 interface ScanStatusProps {
   scanJob: ScanJob | null;
@@ -8,54 +9,48 @@ interface ScanStatusProps {
   onCancel: () => void;
 }
 
-export default function ScanStatus({
-  scanJob,
-  scanScope,
-  onCancel,
-}: ScanStatusProps) {
+export default function ScanStatus({ scanJob, scanScope, onCancel }: ScanStatusProps) {
   const scopeMessage =
     scanScope === "site"
       ? "Discovering same-origin pages and evaluating each rendered state…"
       : scanScope === "flow"
-      ? "Executing safe interaction steps and evaluating named UI states…"
-      : "Opening the target in an isolated browser and evaluating the current rendered state…";
+        ? "Executing safe interaction steps and evaluating named UI states…"
+        : "Opening the target in an isolated browser and evaluating the rendered DOM…";
 
   const message = scanJob?.progress.message || scopeMessage;
   const percent = scanJob?.progress.percent ?? 0;
   const phase = scanJob?.progress.phase || "queued";
+  const phaseLabel = phase.replace(/-/g, " ");
 
   return (
-    <section
-      className="status-panel"
-      role="status"
-      aria-live="polite"
-      aria-atomic="false"
-      aria-labelledby="status-title"
-    >
-      <span className="spinner" aria-hidden="true" />
-      <div className="status-content">
-        <h2 id="status-title">Running your local accessibility scan</h2>
-        <p id="status-message">{message}</p>
-        <progress
-          className="scan-progress"
-          max={100}
-          value={percent}
-          aria-label="Scan progress"
-          aria-describedby="status-message progress-label"
-        >
-          {percent}%
-        </progress>
-        <span className="progress-label" id="progress-label" aria-live="off">
-          {phase} · {percent}%
-        </span>
-        {/* Cancel is outside live region to avoid re-announcement on every progress tick */}
+    <section className="scan-status" aria-labelledby="scan-status-title">
+      <div className="scan-status-head">
+        <span className="spinner" aria-hidden="true" />
+        <strong id="scan-status-title">Scan progress</strong>
+        <span className="scan-percent">{percent}%</span>
       </div>
-      <button
-        className="secondary-button cancel-button"
-        type="button"
-        onClick={onCancel}
-        aria-label="Cancel the running accessibility scan"
+
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label="Scan progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={`${phaseLabel}, ${percent}%`}
       >
+        <span className="progress-fill" style={{ width: `${percent}%` }} />
+      </div>
+
+      <p className="scan-phase" role="status" aria-live="polite">
+        {message}
+      </p>
+      <p className="scan-phase-sub">
+        {phaseLabel} · {percent}%
+      </p>
+
+      <button className="button button--ghost-light" type="button" onClick={onCancel}>
+        <Icon name="close" size={14} />
         Cancel scan
       </button>
     </section>

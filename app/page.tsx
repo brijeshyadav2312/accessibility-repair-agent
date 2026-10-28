@@ -2,10 +2,17 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ScanResult } from "../src/types";
-import ScanForm, { type ScanScope, type ScanState, type ScanJob } from "./components/ScanForm";
+import { conformanceLabel, type ConformanceLevel } from "../src/wcag-levels";
+import ScanForm, {
+  type BrowserEngine,
+  type ScanJob,
+  type ScanScope,
+  type ScanState,
+} from "./components/ScanForm";
 import ScanStatus from "./components/ScanStatus";
 import ScanResults from "./components/ScanResults";
 import ErrorBoundary from "./components/ErrorBoundary";
+import Icon from "./components/Icon";
 
 const DEFAULT_FLOW_JSON = `{
   "id": "initial-state-flow",
@@ -15,88 +22,173 @@ const DEFAULT_FLOW_JSON = `{
   ]
 }`;
 
-// ─── Mobile nav state ──────────────────────────────────────────────────────
+type FeedbackKind = "failed" | "cancelled";
 
-function SiteHeader() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const navRef = useRef<HTMLElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
+/** Playwright can include ANSI colour escapes in error text. */
+function cleanMessage(value: string): string {
+  return value
+    .replace(/%1B\[[0-9;]*m/g, "")
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .trim();
+}
 
-  // Close on Escape
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setMenuOpen(false);
-        toggleRef.current?.focus();
-      }
-    }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [menuOpen]);
+function errorHint(message: string): string | null {
+  const text = message.toLowerCase();
+  if (/flow|interactive/.test(text)) {
+    return "Review the flow definition. Unsupported, destructive, and arbitrary-code actions are rejected.";
+  }
+  if (/auth|storage-state|session|login|expired/.test(text)) {
+    return "Check the local auth-state path, allowed root, and session expiry.";
+  }
+  if (/rate|too many|quota/.test(text)) {
+    return "Wait for the rate limit to reset, then start a new scan.";
+  }
+  if (/https|http|localhost|private|origin|port|dns|reach|host|url/.test(text)) {
+    return "Check that the target is reachable and allowed by the configured URL policy.";
+  }
+  return null;
+}
 
-  // Close when clicking outside
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleClick(e: MouseEvent) {
-      if (
-        navRef.current &&
-        !navRef.current.contains(e.target as Node) &&
-        !toggleRef.current?.contains(e.target as Node)
-      ) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [menuOpen]);
+// ─── Empty workspace ──────────────────────────────────────────────────────
+
+interface EmptyStateProps {
+  level: ConformanceLevel;
+  scope: ScanScope;
+  url: string;
+  onStartScan: () => void;
+  scanning?: boolean;
+}
+
+const SCOPE_SUMMARY: Record<ScanScope, string> = {
+  page: "One rendered URL",
+  site: "Up to 10 same-origin pages",
+  flow: "Scripted UI states",
+};
+
+function EmptyState({
+  level,
+  scope,
+  url,
+  onStartScan,
+  scanning = false,
+}: EmptyStateProps) {
+  if (scanning) {
+    return (
+      <section className="empty-workspace" aria-labelledby="empty-title" aria-busy="true">
+        <div className="empty-hero">
+          <span className="empty-mark empty-mark--busy" aria-hidden="true">
+            <Icon name="scan" size={22} />
+          </span>
+          <div>
+            <p className="eyebrow">Report workspace</p>
+            <h2 id="empty-title">Scan in progress</h2>
+            <p>
+              Evaluating <strong>{url}</strong> against {conformanceLabel(level)}.
+              Findings appear here the moment the run completes.
+            </p>
+          </div>
+        </div>
+
+        <div className="scan-preview" aria-hidden="true">
+          <span />
+        </div>
+
+        <dl className="empty-config">
+          <div>
+            <dt>Target</dt>
+            <dd>{url}</dd>
+          </div>
+          <div>
+            <dt>Conformance</dt>
+            <dd>{conformanceLabel(level)}</dd>
+          </div>
+          <div>
+            <dt>Scope</dt>
+            <dd>{SCOPE_SUMMARY[scope]}</dd>
+          </div>
+        </dl>
+
+        <p className="empty-footnote">
+          Progress and the cancel control are in the scan rail. The report stays
+          empty until the job finishes.
+        </p>
+      </section>
+    );
+  }
 
   return (
-    <header className="site-header">
-      <div className="header-inner">
-        <a className="brand" href="/">
-          <span className="brand-mark" aria-hidden="true">
-            AR
-          </span>
-          <span>Accessibility Repair Agent</span>
-        </a>
-
-        {/* Desktop nav */}
-        <nav className="desktop-nav" aria-label="Primary navigation">
-          <a href="#how-it-works">How it works</a>
-          <a href="#about-demo">About this demo</a>
-        </nav>
-
-        {/* Mobile hamburger */}
-        <button
-          ref={toggleRef}
-          className="nav-toggle"
-          type="button"
-          aria-controls="mobile-nav"
-          aria-expanded={menuOpen}
-          aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-          onClick={() => setMenuOpen((prev) => !prev)}
-        >
-          <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
-        </button>
+    <section className="empty-workspace" aria-labelledby="empty-title">
+      <div className="empty-hero">
+        <span className="empty-mark" aria-hidden="true">
+          <Icon name="scan" size={22} />
+        </span>
+        <div>
+          <p className="eyebrow">Report workspace</p>
+          <h2 id="empty-title">No scan results yet</h2>
+          <p>
+            Choose a target and conformance level in the scan rail, then run the
+            audit. Findings will appear here, grouped by rule.
+          </p>
+          <button className="button button--primary empty-cta" type="button" onClick={onStartScan}>
+            <Icon name="sliders" size={15} />
+            Set up a scan
+          </button>
+        </div>
       </div>
 
-      {/* Mobile nav drawer */}
-      <nav
-        id="mobile-nav"
-        ref={navRef}
-        className={`mobile-nav ${menuOpen ? "mobile-nav--open" : ""}`}
-        aria-label="Mobile navigation"
-        hidden={!menuOpen}
-      >
-        <a href="#how-it-works" onClick={() => setMenuOpen(false)}>
-          How it works
-        </a>
-        <a href="#about-demo" onClick={() => setMenuOpen(false)}>
-          About this demo
-        </a>
-      </nav>
-    </header>
+      <dl className="empty-config">
+        <div>
+          <dt>Target</dt>
+          <dd>{url.trim() || "Not set"}</dd>
+        </div>
+        <div>
+          <dt>Conformance</dt>
+          <dd>{conformanceLabel(level)}</dd>
+        </div>
+        <div>
+          <dt>Scope</dt>
+          <dd>{SCOPE_SUMMARY[scope]}</dd>
+        </div>
+      </dl>
+
+      <div className="empty-grid">
+        <article className="empty-card">
+          <span className="empty-card-icon" aria-hidden="true">
+            <Icon name="list" size={16} />
+          </span>
+          <h3>Grouped by rule</h3>
+          <p>
+            Each failing rule gets one card with every affected element inside a
+            collapsible evidence list — no repeated duplicates.
+          </p>
+        </article>
+        <article className="empty-card">
+          <span className="empty-card-icon" aria-hidden="true">
+            <Icon name="wrench" size={16} />
+          </span>
+          <h3>Fix guidance</h3>
+          <p>
+            Every card explains how to repair the issue, what axe reported, and
+            links to the rule documentation.
+          </p>
+        </article>
+        <article className="empty-card">
+          <span className="empty-card-icon" aria-hidden="true">
+            <Icon name="shield" size={16} />
+          </span>
+          <h3>Honest boundaries</h3>
+          <p>
+            Automated findings and checks that need a human decision stay
+            clearly separated, with crawl coverage on record.
+          </p>
+        </article>
+      </div>
+
+      <p className="empty-footnote">
+        Scans run locally with Playwright and axe-core. Page content never leaves
+        this machine.
+      </p>
+    </section>
   );
 }
 
@@ -105,7 +197,9 @@ function SiteHeader() {
 export default function HomePage() {
   // Form state
   const [url, setUrl] = useState("");
+  const [level, setLevel] = useState<ConformanceLevel>("AA");
   const [scope, setScope] = useState<ScanScope>("page");
+  const [browser, setBrowser] = useState<BrowserEngine>("chromium");
   const [flowJson, setFlowJson] = useState(DEFAULT_FLOW_JSON);
   const [authStatePath, setAuthStatePath] = useState("");
   const [authStateRoot, setAuthStateRoot] = useState("");
@@ -115,38 +209,110 @@ export default function HomePage() {
   const [urlError, setUrlError] = useState("");
   const [flowJsonError, setFlowJsonError] = useState("");
   const [scanError, setScanError] = useState("");
+  const [scanOutcome, setScanOutcome] = useState<FeedbackKind | null>(null);
   const [scanState, setScanState] = useState<ScanState>("idle");
   const [scanUrl, setScanUrl] = useState("");
   const [scanScope, setScanScope] = useState<ScanScope>("page");
+  const [scanLevel, setScanLevel] = useState<ConformanceLevel>("AA");
   const [result, setResult] = useState<ScanResult | null>(null);
   const [scanJob, setScanJob] = useState<ScanJob | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const focusSetup = useCallback(() => {
+    setSidebarOpen(true);
+    requestAnimationFrame(() => {
+      document.getElementById("target-url")?.focus({ preventScroll: true });
+      document
+        .getElementById("scan-rail")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, []);
 
   // Keep a ref to the live EventSource so we can clean it up on unmount
   const eventsRef = useRef<EventSource | null>(null);
+  const pollRef = useRef<number | null>(null);
+  // Guards async callbacks from a previous scan from writing into a newer one.
+  const scanSessionRef = useRef(0);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
 
-  // Clean up SSE on component unmount (fixes the EventSource leak)
+  const stopPolling = useCallback(() => {
+    if (pollRef.current !== null) {
+      window.clearTimeout(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
+  // The rail is a persistent sidebar on desktop and a disclosure on small
+  // screens. Start collapsed on mobile so the report keeps the first screen.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 899px)").matches) setSidebarOpen(false);
+  }, []);
+
+  // Clean up SSE and polling on component unmount
   useEffect(() => {
     return () => {
       eventsRef.current?.close();
+      if (pollRef.current !== null) window.clearTimeout(pollRef.current);
     };
   }, []);
 
+  // Bring the progress panel into view when a run starts, and keep the report
+  // heading reachable when it finishes.
+  useEffect(() => {
+    if (scanState === "scanning") {
+      requestAnimationFrame(() => {
+        document
+          .querySelector(".scan-status")
+          ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      return;
+    }
+    if (scanState !== "complete") return;
+    const heading = document.getElementById("report-title");
+    heading?.focus({ preventScroll: true });
+    document
+      .querySelector(".report-head")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (window.matchMedia("(max-width: 899px)").matches) setSidebarOpen(false);
+  }, [scanState]);
+
   const resetScan = useCallback(() => {
+    scanSessionRef.current += 1;
     eventsRef.current?.close();
     eventsRef.current = null;
+    stopPolling();
     setScanState("idle");
     setResult(null);
     setScanError("");
+    setScanOutcome(null);
     setScanJob(null);
     setFlowJsonError("");
     setUrlError("");
-  }, []);
+    setSidebarOpen(true);
+    requestAnimationFrame(() => {
+      document.getElementById("target-url")?.focus({ preventScroll: true });
+      document
+        .getElementById("scan-rail")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [stopPolling]);
 
   async function cancelScan() {
     if (!scanJob?.id) return;
     try {
-      await fetch(`/api/scans/${scanJob.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/scans/${scanJob.id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Cancellation failed.");
+      const job = (await response.json()) as ScanJob;
+      setScanJob(job);
+      if (job.status === "cancelled") {
+        setScanState("idle");
+        setScanOutcome("cancelled");
+        setScanError("");
+      }
     } catch {
+      setScanOutcome("failed");
       setScanError(
         "The cancellation request could not be sent. The job may still be running."
       );
@@ -160,6 +326,7 @@ export default function HomePage() {
     const trimmedUrl = url.trim();
     if (!trimmedUrl) {
       setUrlError("Enter a complete URL beginning with https:// or http://.");
+      requestAnimationFrame(() => document.getElementById("target-url")?.focus());
       return;
     }
     try {
@@ -169,6 +336,7 @@ export default function HomePage() {
       }
     } catch {
       setUrlError("Enter a complete URL beginning with https:// or http://.");
+      requestAnimationFrame(() => document.getElementById("target-url")?.focus());
       return;
     }
 
@@ -195,20 +363,57 @@ export default function HomePage() {
             ? flowError.message
             : "Enter a valid interactive flow JSON object."
         );
+        requestAnimationFrame(() => document.getElementById("flow-json")?.focus());
         return;
       }
     }
 
+    const session = scanSessionRef.current + 1;
+    scanSessionRef.current = session;
+
     setUrlError("");
     setScanError("");
+    setScanOutcome(null);
     setScanUrl(trimmedUrl);
     setScanScope(scope);
+    setScanLevel(level);
     setScanState("scanning");
     setScanJob(null);
 
-    // Close any prior SSE connection
+    // Close any prior SSE connection or poll loop
     eventsRef.current?.close();
     eventsRef.current = null;
+    stopPolling();
+
+    const applyJob = (job: ScanJob & { result?: ScanResult }): boolean => {
+      if (session !== scanSessionRef.current) return true;
+      setScanJob(job);
+
+      if (job.status === "completed" && job.result) {
+        setResult(job.result);
+        setScanState("complete");
+        setScanOutcome(null);
+        setScanError("");
+        return true;
+      }
+      if (job.status === "cancelled") {
+        setScanState("idle");
+        setScanOutcome("cancelled");
+        setScanError("");
+        return true;
+      }
+      if (job.status === "failed") {
+        setScanState("idle");
+        setScanOutcome("failed");
+        setScanError(
+          cleanMessage(
+            job.error?.message || "The scan failed before it could finish."
+          )
+        );
+        return true;
+      }
+      return false;
+    };
 
     try {
       const authPayload =
@@ -226,10 +431,10 @@ export default function HomePage() {
         body: JSON.stringify({
           url: trimmedUrl,
           scope,
+          level,
+          browser,
           ...authPayload,
           ...(flow ? { flow } : {}),
-          browser: "chromium",
-          tags: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
         }),
       });
 
@@ -238,6 +443,7 @@ export default function HomePage() {
         throw new Error(payload.error || "The scan job could not be created.");
       }
 
+      if (session !== scanSessionRef.current) return;
       setScanJob(payload);
 
       // Open SSE stream
@@ -245,120 +451,147 @@ export default function HomePage() {
       eventsRef.current = events;
 
       const handleScanEvent = (message: MessageEvent<string>) => {
-        const update = JSON.parse(message.data) as {
-          job?: ScanJob & { result?: ScanResult };
-          type?: string;
-        };
+        let update: { job?: ScanJob & { result?: ScanResult } };
+        try {
+          update = JSON.parse(message.data) as {
+            job?: ScanJob & { result?: ScanResult };
+          };
+        } catch {
+          return;
+        }
         if (!update.job) return;
-        setScanJob(update.job);
-
-        if (update.job.status === "completed" && update.job.result) {
-          setResult(update.job.result);
-          setScanState("complete");
-          events.close();
-          eventsRef.current = null;
-        } else if (
-          update.job.status === "failed" ||
-          update.job.status === "cancelled"
-        ) {
-          setScanState("idle");
-          setScanError(
-            update.job.error?.message || `Scan ${update.job.status}.`
-          );
+        if (applyJob(update.job)) {
           events.close();
           eventsRef.current = null;
         }
-      }
+      };
 
       events.addEventListener("scan", handleScanEvent as EventListener);
 
-      // SSE error fallback — poll the REST endpoint once
+      // SSE fallback: keep polling until the job reaches a terminal state.
+      const startPolling = () => {
+        const poll = async () => {
+          if (session !== scanSessionRef.current) return;
+          try {
+            const latestResponse = await fetch(
+              `/api/scans/${payload.id}`,
+              { cache: "no-store" }
+            );
+            if (!latestResponse.ok) throw new Error("Job lookup failed.");
+            const latest = (await latestResponse.json()) as ScanJob & {
+              result?: ScanResult;
+            };
+            if (applyJob(latest)) return;
+            pollRef.current = window.setTimeout(poll, 2000);
+          } catch {
+            if (session !== scanSessionRef.current) return;
+            setScanState("idle");
+            setScanOutcome("failed");
+            setScanError(
+              "The scan connection was lost. The job may still be running; refresh to check its status."
+            );
+          }
+        };
+        pollRef.current = window.setTimeout(poll, 1500);
+      };
+
       events.onerror = () => {
         events.close();
         eventsRef.current = null;
-        fetch(`/api/scans/${payload.id}`)
-          .then((r) => r.json() as Promise<ScanJob & { result?: ScanResult }>)
-          .then((latest) => {
-            setScanJob(latest);
-            if (latest.status === "completed" && latest.result) {
-              setResult(latest.result);
-              setScanState("complete");
-            } else if (
-              latest.status === "failed" ||
-              latest.status === "cancelled"
-            ) {
-              setScanState("idle");
-              setScanError(
-                latest.error?.message || `Scan ${latest.status}.`
-              );
-            }
-          })
-          .catch(() =>
-            setScanError(
-              "The scan connection was lost. Refresh to inspect the saved job."
-            )
-          );
+        if (session !== scanSessionRef.current) return;
+        startPolling();
       };
     } catch (requestError) {
+      if (session !== scanSessionRef.current) return;
       setScanState("idle");
+      setScanOutcome("failed");
       setScanError(
-        requestError instanceof Error
-          ? requestError.message
-          : "The scan could not be completed."
+        cleanMessage(
+          requestError instanceof Error
+            ? requestError.message
+            : "The scan could not be completed."
+        )
       );
     }
   }
 
+  const hint =
+    scanOutcome === "failed" && scanError ? errorHint(scanError) : null;
+
+  const status =
+    scanState === "scanning"
+      ? { tone: "busy", label: "Scanning" }
+      : scanState === "complete"
+        ? { tone: "ready", label: "Report ready" }
+        : { tone: "idle", label: "Ready" };
+
   return (
     <>
       <a className="skip-link" href="#main-content">
-        Skip to main content
+        Skip to report
       </a>
 
-      <SiteHeader />
+      <div className="app-shell">
+        <header className="topbar">
+          <div className="topbar-brand">
+            <span className="brand-mark" aria-hidden="true">
+              AR
+            </span>
+            <div className="topbar-title">
+              <h1>Accessibility Repair Agent</h1>
+              <p>Playwright + axe-core audit console</p>
+            </div>
+          </div>
 
-      <main id="main-content">
-        {/* Hero */}
-        <section className="hero" aria-labelledby="page-title">
-          <div className="container hero-grid">
-            <div>
-              <p className="eyebrow">Accessible by design</p>
-              <h1 id="page-title">
-                Find barriers. Understand them. Repair with confidence.
-              </h1>
-              <p className="hero-copy">
-                Start with a focused accessibility scan and get findings that
-                are clear about severity, WCAG guidance, and where human review
-                is still needed.
+          <div className="topbar-actions">
+            <span className={`status-chip status-chip--${status.tone}`}>
+              <span className="status-dot" aria-hidden="true" />
+              {status.label}
+              {scanState === "complete" ? (
+                <span className="status-chip-level">{conformanceLabel(scanLevel)}</span>
+              ) : null}
+            </span>
+            <button
+              ref={sidebarToggleRef}
+              className="rail-toggle"
+              type="button"
+              aria-expanded={sidebarOpen}
+              aria-controls="scan-rail"
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              <Icon name={sidebarOpen ? "close" : "sliders"} size={16} />
+              {sidebarOpen ? "Hide setup" : "Scan setup"}
+            </button>
+          </div>
+        </header>
+
+        <div className="shell-body">
+          <aside
+            id="scan-rail"
+            className={`scan-rail ${sidebarOpen ? "scan-rail--open" : ""}`}
+            aria-labelledby="scan-setup-title"
+          >
+            <div className="rail-head">
+              <p className="rail-eyebrow">Scan setup</p>
+              <h2 id="scan-setup-title">New audit</h2>
+              <p className="rail-sub">
+                Configure one run, then review the report on the right.
               </p>
             </div>
-            <aside className="hero-note" aria-label="Scan boundary note">
-              <span className="note-icon" aria-hidden="true">
-                i
-              </span>
-              <div>
-                <strong>Automated checks are one part of an audit</strong>
-                <p>
-                  A scan can surface likely barriers, but it cannot establish
-                  full WCAG conformance on its own.
-                </p>
-              </div>
-            </aside>
-          </div>
-        </section>
 
-        {/* Main content area */}
-        <div className="container content-stack">
-          <section className="setup-layout" aria-labelledby="setup-title">
             <ErrorBoundary>
               <ScanForm
                 url={url}
                 setUrl={setUrl}
+                level={level}
+                setLevel={setLevel}
                 scope={scope}
                 setScope={setScope}
                 flowJson={flowJson}
                 setFlowJson={setFlowJson}
                 flowJsonError={flowJsonError}
+                browser={browser}
+                setBrowser={setBrowser}
                 authStatePath={authStatePath}
                 setAuthStatePath={setAuthStatePath}
                 authStateRoot={authStateRoot}
@@ -371,98 +604,78 @@ export default function HomePage() {
               />
             </ErrorBoundary>
 
-            <section
-              className="card steps-card"
-              id="how-it-works"
-              aria-labelledby="steps-title"
-            >
-              <p className="eyebrow">The flow</p>
-              <h2 id="steps-title">From signal to next step</h2>
-              <ol className="steps-list">
-                <li>
-                  <span className="step-number" aria-hidden="true">1</span>
-                  <div>
-                    <strong>Set your scope</strong>
-                    <p>Choose one page or a bounded same-origin sample.</p>
-                  </div>
-                </li>
-                <li>
-                  <span className="step-number" aria-hidden="true">2</span>
-                  <div>
-                    <strong>Review evidence</strong>
-                    <p>
-                      See the rule, affected target, severity, and WCAG
-                      reference together.
-                    </p>
-                  </div>
-                </li>
-                <li>
-                  <span className="step-number" aria-hidden="true">3</span>
-                  <div>
-                    <strong>Make the right call</strong>
-                    <p>
-                      Separate automated findings from checks that need a human
-                      judgment.
-                    </p>
-                  </div>
-                </li>
-              </ol>
-            </section>
-          </section>
-
-          {/* Scan progress */}
-          {scanState === "scanning" ? (
-            <ScanStatus
-              scanJob={scanJob}
-              scanScope={scanScope}
-              onCancel={cancelScan}
-            />
-          ) : null}
-
-          {/* Scan error */}
-          {scanError ? (
-            <section
-              className="status-panel status-error"
-              role="alert"
-              aria-labelledby="scan-error-title"
-              aria-live="assertive"
-            >
-              <span className="manual-icon" aria-hidden="true">!</span>
-              <div>
-                <p className="error-heading" id="scan-error-title">
-                  The scan could not be completed
-                </p>
-                <p>{scanError}</p>
-                <p className="field-help">
-                  Check that the target is reachable over HTTPS and try again.
-                  Local or private network targets are blocked by default.
-                </p>
-              </div>
-            </section>
-          ) : null}
-
-          {/* Results */}
-          {scanState === "complete" && result !== null ? (
-            <ErrorBoundary>
-              <ScanResults
-                result={result}
-                scanUrl={scanUrl}
+            {scanState === "scanning" ? (
+              <ScanStatus
+                scanJob={scanJob}
                 scanScope={scanScope}
-                onReset={resetScan}
+                onCancel={cancelScan}
               />
-            </ErrorBoundary>
-          ) : null}
-        </div>
-      </main>
+            ) : null}
 
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <span>Accessibility Repair Agent · Initial interface scaffold</span>
-          <span>
-            Automated results are evidence, not a conformance claim.
-          </span>
+            {scanOutcome ? (
+              <section
+                className={`status-panel ${
+                  scanOutcome === "cancelled" ? "status-cancelled" : "status-error"
+                }`}
+                role={scanOutcome === "cancelled" ? "status" : "alert"}
+                aria-labelledby="scan-error-title"
+                aria-live={scanOutcome === "cancelled" ? "polite" : "assertive"}
+              >
+                <span className="status-icon" aria-hidden="true">
+                  <Icon
+                    name={scanOutcome === "cancelled" ? "info" : "alert"}
+                    size={18}
+                  />
+                </span>
+                <div>
+                  <p className="error-heading" id="scan-error-title">
+                    {scanOutcome === "cancelled"
+                      ? "Scan cancelled"
+                      : "The scan could not be completed"}
+                  </p>
+                  <p>
+                    {scanError ||
+                      (scanOutcome === "cancelled"
+                        ? "No findings were saved for this run. You can start a new scan whenever you are ready."
+                        : "An unexpected error occurred.")}
+                  </p>
+                  {hint ? <p className="field-help">{hint}</p> : null}
+                </div>
+              </section>
+            ) : null}
+          </aside>
+
+          <main id="main-content" className="workspace" tabIndex={-1}>
+            {scanState === "complete" && result !== null ? (
+              <ErrorBoundary>
+                <ScanResults
+                  result={result}
+                  scanUrl={scanUrl}
+                  scanScope={scanScope}
+                  scanLevel={scanLevel}
+                  jobId={scanJob?.id}
+                  onReset={resetScan}
+                />
+              </ErrorBoundary>
+            ) : scanState === "scanning" ? (
+              <EmptyState
+                scanning
+                level={scanLevel}
+                scope={scanScope}
+                url={scanUrl}
+                onStartScan={focusSetup}
+              />
+            ) : (
+              <EmptyState
+                level={level}
+                scope={scope}
+                url={url}
+                onStartScan={focusSetup}
+              />
+            )}
+          </main>
         </div>
-      </footer>
+      </div>
     </>
   );
 }

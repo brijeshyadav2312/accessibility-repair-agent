@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import Icon from "./Icon";
 
 interface Props {
   children: ReactNode;
@@ -44,7 +45,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           aria-live="assertive"
         >
           <span className="error-boundary-icon" aria-hidden="true">
-            ✕
+            <Icon name="alert" size={18} />
           </span>
           <div>
             <strong>Something went wrong</strong>

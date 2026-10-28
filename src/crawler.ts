@@ -3,6 +3,7 @@ import net from 'node:net';
 import { scanFixture } from './fixture-scanner.js';
 import { applySessionStorageSetup, authMetadataFields, redactLogData, redactPersistedAuthInput, redactUrl, resolveAuthState } from './auth-state.js';
 import { scanPageInContext, type BrowserName, type BrowserScanOptions } from './playwright-scanner.js';
+import { progressBetween, type ScanHooks } from './progress.js';
 import { isPrivateIp, normalizeUrl, validateRedirectChain, validateUrlSafety, type UrlSafetyPolicy } from './url-safety.js';
 import type {
   CrawlConfig, CrawlDiscoverySource, CrawlManifest, CrawlManifestEntry, CrawlResult, CrawlSkipReason,
@@ -233,9 +234,19 @@ async function fetchSitemap(url: string, policy: UrlSafetyPolicy, maxBytes: numb
 
 interface QueueItem { url: string; depth: number; source: CrawlDiscoverySource; discoveredFrom?: string; entry: CrawlManifestEntry; }
 
+function pageLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}` || '/';
+  } catch {
+    return url;
+  }
+}
+
 /** Runs a bounded same-origin Playwright/axe crawl. */
-export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
+export async function crawlSite(config: CrawlConfig, hooks: ScanHooks = {}): Promise<CrawlResult> {
   const limits = limitsFor(config);
+  await hooks.onProgress?.({ phase: 'discovering', percent: 8, message: 'Validating crawl targets.' });
   const startTime = Date.now();
   const deadline = startTime + limits.maxDurationMs;
   const startedAt = new Date(startTime).toISOString();
@@ -271,6 +282,8 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     const manifest: CrawlManifest = { config: redactPersistedAuthInput(config), startedAt, completedAt, entries: [], scanned: 0, skipped: 0, failed: 1, partial: false, stopReasons: ['auth-state-invalid'] };
     return { ...failed, manifest, rawPageResults: [], skipped: [], limits: { pages: { limit: limits.maxPages, used: 0, exceeded: false }, depth: { limit: limits.maxDepth, exceeded: false }, duration: { limit: limits.maxDurationMs, elapsedMs: Date.now() - startTime, exceeded: false }, responseBytes: { limit: limits.maxResponseBytes, exceeded: false }, concurrency: limits.concurrency }, redirects: [] };
   }
+
+  await hooks.onProgress?.({ phase: 'discovering', percent: 10, message: 'Applying robots.txt and origin policy.' });
 
   const robotsFor = async (targetOrigin: string): Promise<RobotsRules | null> => {
     if (!config.respectRobotsTxt) return null;
@@ -341,6 +354,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
 
   for (const start of [...config.startUrls, ...(config.explicitRoutes ?? [])]) await enqueue(start, 0, 'explicit');
   if ((config.linkDiscovery === 'sitemap' || config.linkDiscovery === 'all') && Date.now() < deadline) {
+    await hooks.onProgress?.({ phase: 'discovering', percent: 13, message: 'Reading sitemap entries for additional routes.' });
     const sitemapQueue = (config.sitemapUrls?.length ? config.sitemapUrls : [...origins].map((value) => `${value}/sitemap.xml`)).map((url) => ({ url, depth: 0 }));
     const visited = new Set<string>(); let sitemapCount = 0; let sitemapEntries = 0;
     while (sitemapQueue.length && sitemapCount < limits.maxSitemapUrls && Date.now() < deadline) {
@@ -348,7 +362,15 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
       if (visited.has(key)) continue; visited.add(key);
       if (item.depth > limits.maxSitemapDepth) { skipped(item.url, item.depth, 'sitemap', 'sitemap-depth-limit'); continue; }
       sitemapCount += 1; const loaded = await fetchSitemap(item.url, policy, limits.maxResponseBytes, origins, deadline);
-      if (loaded.error) { errors.push(loaded.error); stopReasons.add(loaded.error.code); continue; }
+      if (loaded.error) {
+        // A missing sitemap is normal for many sites; it must not turn an
+        // otherwise clean crawl into a partial result.
+        if (loaded.error.code === 'sitemap-http-404' || loaded.error.code === 'sitemap-http-410') {
+          skipped(item.url, item.depth, 'sitemap', 'sitemap-not-found');
+          continue;
+        }
+        errors.push(loaded.error); stopReasons.add(loaded.error.code); continue;
+      }
       for (const url of loaded.parsed?.urls ?? []) {
         if (sitemapEntries >= limits.maxSitemapEntries) { stopReasons.add('sitemap-entry-limit'); break; }
         sitemapEntries += 1;
@@ -363,16 +385,30 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   }
 
   let browser: Browser | undefined; let context: BrowserContext | undefined;
+  const totalPages = queue.length;
+  let processedPages = 0;
+  // Discovery is incremental: new links are enqueued while pages are scanned.
+  // Use the currently known page count so the bar advances with real work and
+  // only stalls briefly when a page reveals more routes.
+  const knownPageCount = (): number => Math.max(1, processedPages + queue.length);
+  const crawlPercent = (): number => progressBetween(processedPages, knownPageCount(), 20, 94);
   try {
     if (queue.length) {
+      await hooks.onProgress?.({ phase: 'launching', percent: 18, message: `Launching ${config.browser ?? 'chromium'} for ${totalPages} page${totalPages === 1 ? '' : 's'}.` });
       browser = await browserType(config.browser ?? 'chromium').launch({ headless: true });
       context = await browser.newContext({ viewport: config.viewport ?? { width: 1440, height: 900 }, ...(config.userAgent === undefined ? {} : { userAgent: config.userAgent }), ...(config.colorScheme === undefined ? {} : { colorScheme: config.colorScheme }), ...(config.reducedMotion ? { reducedMotion: 'reduce' as const } : {}), ...(resolvedAuth ? { storageState: resolvedAuth.storageState } : {}) });
       if (resolvedAuth) await applySessionStorageSetup(context, resolvedAuth.sessionStorage);
     }
     const worker = async (): Promise<void> => {
       while (queue.length) {
+        if (hooks.signal?.aborted) break;
         const item = queue.shift()!;
-        if (Date.now() >= deadline) { item.entry.reason = 'duration-limit'; stopReasons.add('duration-limit'); continue; }
+        if (Date.now() >= deadline) { item.entry.reason = 'duration-limit'; stopReasons.add('duration-limit'); processedPages += 1; continue; }
+        await hooks.onProgress?.({
+          phase: 'crawling',
+          percent: crawlPercent(),
+          message: `Scanning page ${processedPages + 1} of ${knownPageCount()}: ${pageLabel(item.url)}.`,
+        });
         const page = await context!.newPage();
         let response: Response | null = null;
         let blockedRedirect: { from: string; to: string; blocked: true } | undefined;
@@ -380,26 +416,32 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
           const timeout = Math.min(config.timeoutMs ?? 30_000, Math.max(1, deadline - Date.now()));
           page.setDefaultTimeout(timeout); page.setDefaultNavigationTimeout(timeout);
           await page.route('**/*', async (route) => {
-            const request = route.request();
-            if (request.method() !== 'GET') { await route.abort('blockedbyclient'); return; }
-            const safe = await validateUrlSafety(request.url(), { ...policy, allowedOrigins: [...origins] });
-            if (!safe.ok || !sameOrigin(request.url(), origins)) {
-              blockedRedirect = { from: item.url, to: route.request().url(), blocked: true };
-              await route.abort('blockedbyclient'); return;
-            }
-            if (!request.isNavigationRequest()) { await route.continue(); return; }
-            const fetched = await route.fetch({ maxRedirects: 0, timeout: Math.max(1, deadline - Date.now()) });
-            if (Number(fetched.headers()['content-length'] ?? 0) > limits.maxResponseBytes) { await route.abort('blockedbyclient'); return; }
-            const location = fetched.headers()['location'];
-            if (fetched.status() >= 300 && fetched.status() < 400 && location) {
-              const destination = new URL(location, request.url()).toString();
-              const checked = await validateUrlSafety(destination, { ...policy, allowedOrigins: [...origins] });
-              if (!checked.ok || !sameOrigin(destination, origins)) {
-                blockedRedirect = { from: request.url(), to: destination, blocked: true };
+            try {
+              const request = route.request();
+              if (request.method() !== 'GET') { await route.abort('blockedbyclient'); return; }
+              const safe = await validateUrlSafety(request.url(), { ...policy, allowedOrigins: [...origins] });
+              if (!safe.ok || !sameOrigin(request.url(), origins)) {
+                blockedRedirect = { from: item.url, to: route.request().url(), blocked: true };
                 await route.abort('blockedbyclient'); return;
               }
+              if (!request.isNavigationRequest()) { await route.continue(); return; }
+              const fetched = await route.fetch({ maxRedirects: 0, timeout: Math.max(1, deadline - Date.now()) });
+              if (Number(fetched.headers()['content-length'] ?? 0) > limits.maxResponseBytes) { await route.abort('blockedbyclient'); return; }
+              const location = fetched.headers()['location'];
+              if (fetched.status() >= 300 && fetched.status() < 400 && location) {
+                const destination = new URL(location, request.url()).toString();
+                const checked = await validateUrlSafety(destination, { ...policy, allowedOrigins: [...origins] });
+                if (!checked.ok || !sameOrigin(destination, origins)) {
+                  blockedRedirect = { from: request.url(), to: destination, blocked: true };
+                  await route.abort('blockedbyclient'); return;
+                }
+              }
+              await route.fulfill({ response: fetched });
+            } catch {
+              // A dropped connection (or an aborted request) must not surface as an
+              // unhandled rejection. Fail the route so page.goto reports it instead.
+              await route.abort('failed').catch(() => undefined);
             }
-            await route.fulfill({ response: fetched });
           });
           response = await page.goto(item.url, { waitUntil: 'domcontentloaded', timeout });
           const chain = redirectChain(response); const checked = await validateRedirectChain(chain.length ? chain : [item.url], { ...policy, allowedOrigins: [...origins] });
@@ -434,10 +476,20 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
           else errors.push(blockedRedirect ? error('redirect-origin-not-allowed', 'Navigation redirect left the allowed crawl origins.', item.url) : error('navigation-failed', caught instanceof Error ? caught.message : String(caught), item.url));
           if (blockedRedirect) item.entry.redirectChain = [blockedRedirect.from, blockedRedirect.to];
         }
-        finally { await page.close().catch(() => undefined); }
+        finally {
+          await page.close().catch(() => undefined);
+          processedPages += 1;
+          const known = knownPageCount();
+          await hooks.onProgress?.({
+            phase: 'crawling',
+            percent: crawlPercent(),
+            message: `Processed ${processedPages} of ${known} page${known === 1 ? '' : 's'}.`,
+          });
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.min(limits.concurrency, Math.max(1, queue.length)) }, () => worker()));
+    await hooks.onProgress?.({ phase: 'aggregating', percent: 96, message: 'Aggregating crawl findings and coverage.' });
   } catch (caught) {
     errors.push(error('browser-crawl-failed', caught instanceof Error ? caught.message : String(caught)));
     for (const item of queue) { item.entry.status = 'failed'; item.entry.reason = 'browser-crawl-failed'; }
@@ -450,7 +502,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   const elapsedMs = Date.now() - startTime;
   const skippedEntries = entries.filter((entry) => entry.status === 'skipped');
   const redirects = entries.flatMap((entry) => (entry.redirectChain && entry.redirectChain.length > 1) ? entry.redirectChain.slice(1).map((to, index) => ({ from: entry.redirectChain![index]!, to })) : []);
-  const aggregate = scanFixture({ target: config.startUrls[0] ?? '', pages, status, errors, metadata: { scanner: 'playwright-axe-crawler', browser: config.browser ?? 'chromium', ...authMetadataFields(resolvedAuth?.metadata), maxPages: limits.maxPages, maxDepth: limits.maxDepth, maxDurationMs: limits.maxDurationMs, maxResponseBytes: limits.maxResponseBytes, concurrency: limits.concurrency, scannedPages: scanned, skippedPages: skippedCount, failedPages: failed } });
+  const aggregate = scanFixture({ target: config.startUrls[0] ?? '', pages, status, errors, metadata: { scanner: 'playwright-axe-crawler', browser: config.browser ?? 'chromium', axeTags: (config.tags ?? []).join(','), viewport: `${config.viewport?.width ?? 1440}x${config.viewport?.height ?? 900}`, ...authMetadataFields(resolvedAuth?.metadata), maxPages: limits.maxPages, maxDepth: limits.maxDepth, maxDurationMs: limits.maxDurationMs, maxResponseBytes: limits.maxResponseBytes, concurrency: limits.concurrency, scannedPages: scanned, skippedPages: skippedCount, failedPages: failed } });
   const passSummaries = new Map<string, { ruleId: string; count: number; routes: Set<string> }>();
   for (const entry of entries) {
     if (entry.status !== 'scanned' || entry.rawPageIndex === undefined) continue;

@@ -6,7 +6,9 @@ import test from 'node:test';
 import {
   ScanJobOrchestrator,
   assertScanJobTransition,
+  boundedPercent,
   canTransitionScanJob,
+  progressBetween,
   scanFixture,
 } from '../dist/index.js';
 
@@ -91,6 +93,41 @@ test('progress and terminal events are delivered and persisted', async () => {
   assert.ok(types.has('completed'));
   assert.ok(persisted?.events.some((event) => event.type === 'progress' && event.progress?.phase === 'axe'));
   await cleanup(directory, worker);
+});
+
+test('runner progress advances through phases and never moves backwards', async () => {
+  const directory = await tempStore();
+  const worker = new ScanJobOrchestrator({
+    directory,
+    runner: async (_input, context) => {
+      await context.reportProgress({ phase: 'launching', percent: 20 });
+      await context.reportProgress({ phase: 'analyzing', percent: 68, message: 'axe-core running' });
+      // A concurrent worker finishing late must not rewind the bar.
+      await context.reportProgress({ phase: 'stale-worker', percent: 40 });
+      return result();
+    },
+  });
+  const created = await worker.create(input);
+  await worker.waitForIdle();
+  const final = await worker.get(created.id);
+  const percents = final.events
+    .filter((event) => event.type === 'progress')
+    .map((event) => event.progress.percent);
+  assert.deepEqual(percents, [6, 20, 68, 68]);
+  assert.ok(final.events.some((event) => event.progress?.phase === 'analyzing'));
+  assert.equal(final.progress.percent, 100);
+  assert.match(String(final.result.metadata.scanStartedAt), /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(typeof final.result.metadata.scanDurationMs, 'number');
+  await cleanup(directory, worker);
+});
+
+test('progress percentages stay inside the in-flight range', () => {
+  assert.equal(progressBetween(0, 10, 20, 94), 20);
+  assert.equal(progressBetween(5, 10, 20, 94), 57);
+  assert.equal(progressBetween(10, 10, 20, 94), 94);
+  assert.equal(progressBetween(0, 0, 20, 94), 20);
+  assert.equal(boundedPercent(-12), 0);
+  assert.equal(boundedPercent(120), 99);
 });
 
 test('only transient failures are retried', async () => {
