@@ -534,9 +534,13 @@ export default function HomePage() {
       <div className="app-shell">
         <header className="topbar">
           <div className="topbar-brand">
-            <span className="brand-mark" aria-hidden="true">
-              AR
-            </span>
+            <img
+              src="/logo.webp"
+              alt="Accessible Audit Shield logo"
+              className="brand-logo"
+              width={40}
+              height={40}
+            />
             <div className="topbar-title">
               <h1>Accessibility Repair Agent</h1>
               <p>Playwright + axe-core audit console</p>
@@ -544,6 +548,10 @@ export default function HomePage() {
           </div>
 
           <div className="topbar-actions">
+            <a href="/help" className="topbar-link" title="Help center and Q&A documentation">
+              <Icon name="help" size={15} />
+              <span>Help & Q&A</span>
+            </a>
             <span className={`status-chip status-chip--${status.tone}`}>
               <span className="status-dot" aria-hidden="true" />
               {status.label}

@@ -7,7 +7,13 @@ export const metadata: Metadata = {
     "Run WCAG A, AA, or AAA audits with Playwright and axe-core, then review rule-grouped findings with fix guidance.",
   applicationName: "Accessibility Repair Agent",
   icons: {
-    icon: "/icon.svg",
+    icon: [
+      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/logo.webp", type: "image/webp" },
+    ],
+    shortcut: "/favicon.png",
+    apple: "/apple-icon.png",
   },
   openGraph: {
     title: "Accessibility Repair Agent",
